@@ -2,9 +2,10 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成海棠 / 晋江 / 推特风读者评论；多款模板生成摘抄卡片 PNG。
 const MODULE = 'shuzhai';
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 const NAME = '书摘';
 const CHANGELOG = [
+    '修复：安卓上长按消息、选中文字没有反应（兼容自定义美化主题）',
     '新增：长按聊天消息直接摘录（可在设置里关闭）',
     '全新扩展「书摘」上线',
     '聊天里选中文字点「摘录」，或点消息工具栏的书签按钮，一键存进书摘本',
@@ -180,13 +181,13 @@ function mesInfo(mesEl) {
     return { mesId: Number.isFinite(mesId) ? mesId : null, isUser, charName: name, avatarSrc: av, chatId: ct.id, chatName: ct.name, saidAt: parseSendDate(m) || Date.now() };
 }
 function mesPlainText(mesEl) {
-    const t = mesEl.querySelector('.mes_text'); if (!t) return '';
+    const t = mesEl.querySelector('.mes_text') || mesEl; if (!t) return '';
     return (t.innerText || t.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
 }
 
 /* ---------------- 采集：消息按钮 + 选中文字浮动按钮 ---------------- */
 function addMesButtons(root = document) {
-    root.querySelectorAll('#chat .mes').forEach(m => {
+    root.querySelectorAll('.mes, [mesid]').forEach(m => {
         const box = m.querySelector('.extraMesButtons') || m.querySelector('.mes_buttons');
         if (!box || box.querySelector('.sz-mes-btn')) return;
         const b = el('<div title="摘录到书摘本" class="mes_button sz-mes-btn fa-solid fa-bookmark interactable" tabindex="0"></div>');
@@ -200,9 +201,9 @@ function selInfo() {
     const text = sel.toString().replace(/\s+\n/g, '\n').trim(); if (!text) return null;
     const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
-    let mesEl = node?.closest?.('#chat .mes');
-    if (!mesEl) { const a = sel.anchorNode?.parentElement?.closest?.('#chat .mes'); if (a && a.contains(sel.focusNode)) mesEl = a; }
-    if (!mesEl || !node.closest('.mes_text') && !range.startContainer.parentElement?.closest('.mes_text')) return null;
+    let mesEl = node?.closest?.('.mes, [mesid]');
+    if (!mesEl) { const a = sel.anchorNode?.parentElement?.closest?.('.mes, [mesid]'); if (a && a.contains(sel.focusNode)) mesEl = a; }
+    if (!mesEl) return null;
     if (node.closest('textarea, input, .mes_edit')) return null;
     return { text, mesEl, range };
 }
@@ -255,9 +256,8 @@ function lpStart(e) {
     const t = e.touches ? e.touches[0] : e;
     if (e.touches && e.touches.length > 1) { lpCancel(); return; }
     if (!e.touches && e.button !== 0) return;
-    const txt = e.target.closest?.('.mes_text'); if (!txt) return;
-    if (e.target.closest('textarea, input, button, a, .mes_edit_buttons')) return;
-    const mes = txt.closest('.mes'); if (!mes || mes.querySelector('.mes_edit_buttons:not([style*="none"]) textarea')) return;
+    if (e.target.closest?.('textarea, input, button, a, .mes_edit_buttons, .mes_buttons, .extraMesButtons, .avatar, .sz-root')) return;
+    const mes = e.target.closest?.('.mes, [mesid]'); if (!mes || mes.querySelector('.mes_edit_buttons:not([style*="none"]) textarea')) return;
     lpCancel(); lpX = t.clientX; lpY = t.clientY; lpMes = mes;
     mes.classList.add('sz-lp');
     lpT = setTimeout(() => {
@@ -277,12 +277,19 @@ function lpMove(e) {
 function bindLongPress() {
     document.addEventListener('touchstart', lpStart, { passive: true });
     document.addEventListener('touchmove', lpMove, { passive: true });
-    ['touchend', 'touchcancel'].forEach(t => document.addEventListener(t, lpCancel, { passive: true }));
+    document.addEventListener('touchend', lpCancel, { passive: true });
     document.addEventListener('mousedown', e => { if (!('ontouchstart' in window)) lpStart(e); });
     document.addEventListener('mousemove', lpMove);
     document.addEventListener('mouseup', lpCancel);
     document.addEventListener('scroll', lpCancel, true);
-    document.addEventListener('contextmenu', e => { if (Date.now() - lpFired < 1500 && e.target.closest?.('.mes_text')) e.preventDefault(); }, true);
+    // 安卓长按会触发 contextmenu（同时开始系统选字），以它为主触发
+    document.addEventListener('contextmenu', e => {
+        if (S().longPress === false) return;
+        const m = e.target.closest?.('.mes, [mesid]'); if (!m || e.target.closest('textarea, input, .sz-root')) return;
+        if (Date.now() - lpFired < 1500) { e.preventDefault(); return; }
+        lpCancel(); lpFired = Date.now(); e.preventDefault();
+        setTimeout(() => { const sel = selInfo(); const pre = sel && m.contains(sel.range.commonAncestorContainer) && sel.text.length > 6 ? sel.text : null; hideSelBtn(); openCapture(m, pre); }, 60);
+    }, true);
 }
 
 /* ---------------- 采集弹窗 ---------------- */
