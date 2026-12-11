@@ -262,3 +262,4 @@
 .sz-panel-tip { font-size: 12px; opacity: .6; }
 .sz-settings .sz-btn { height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid #1f2125; background: linear-gradient(180deg, #34373d, #1f2125); color: #fff; font-weight: 600; cursor: pointer; }
 .mes_button.sz-mes-btn { opacity: .75; }
+.mes.sz-lp .mes_text { transition: opacity .35s ease .12s; opacity: .72; }

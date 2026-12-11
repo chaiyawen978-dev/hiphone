@@ -2,9 +2,10 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成海棠 / 晋江 / 推特风读者评论；多款模板生成摘抄卡片 PNG。
 const MODULE = 'shuzhai';
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const NAME = '书摘';
 const CHANGELOG = [
+    '新增：长按聊天消息直接摘录（可在设置里关闭）',
     '全新扩展「书摘」上线',
     '聊天里选中文字点「摘录」，或点消息工具栏的书签按钮，一键存进书摘本',
     '自动记下角色、头像、聊天、说这句话的日期时间，可改文字、写批注、加标签',
@@ -22,7 +23,7 @@ function S() {
     const all = ctx().extensionSettings;
     if (!all[MODULE] || typeof all[MODULE] !== 'object') all[MODULE] = {};
     const s = all[MODULE];
-    const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'haitang', sort: 'new', selBtn: true, retry429: true };
+    const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'haitang', sort: 'new', selBtn: true, longPress: true, retry429: true };
     for (const k in d) if (s[k] === undefined) s[k] = d[k];
     return s;
 }
@@ -244,6 +245,44 @@ function placeSelBtn(range) {
     let top = r.bottom + 14; if (top + bh > vh - 8) top = Math.max(8, (rects[0] || r).top - bh - 12);
     let left = clamp(r.left + r.width / 2 - bw / 2, 8, vw - bw - 8);
     b.style.top = top + 'px'; b.style.left = left + 'px';
+}
+
+/* ---------------- 长按摘录 ---------------- */
+let lpT = 0, lpX = 0, lpY = 0, lpMes = null, lpFired = 0;
+function lpCancel() { clearTimeout(lpT); lpT = 0; lpMes?.classList.remove('sz-lp'); lpMes = null; }
+function lpStart(e) {
+    if (S().longPress === false) return;
+    const t = e.touches ? e.touches[0] : e;
+    if (e.touches && e.touches.length > 1) { lpCancel(); return; }
+    if (!e.touches && e.button !== 0) return;
+    const txt = e.target.closest?.('.mes_text'); if (!txt) return;
+    if (e.target.closest('textarea, input, button, a, .mes_edit_buttons')) return;
+    const mes = txt.closest('.mes'); if (!mes || mes.querySelector('.mes_edit_buttons:not([style*="none"]) textarea')) return;
+    lpCancel(); lpX = t.clientX; lpY = t.clientY; lpMes = mes;
+    mes.classList.add('sz-lp');
+    lpT = setTimeout(() => {
+        const m = lpMes; lpCancel(); if (!m) return;
+        lpFired = Date.now();
+        try { navigator.vibrate?.(15); } catch (er) { /* */ }
+        const sel = selInfo && selInfo();
+        const pre = sel && m.contains(sel.range.commonAncestorContainer) && sel.text && sel.text.length > 6 ? sel.text : null;
+        hideSelBtn();
+        openCapture(m, pre);
+    }, 520);
+}
+function lpMove(e) {
+    if (!lpT) return; const t = e.touches ? e.touches[0] : e;
+    if (Math.abs(t.clientX - lpX) > 10 || Math.abs(t.clientY - lpY) > 10) lpCancel();
+}
+function bindLongPress() {
+    document.addEventListener('touchstart', lpStart, { passive: true });
+    document.addEventListener('touchmove', lpMove, { passive: true });
+    ['touchend', 'touchcancel'].forEach(t => document.addEventListener(t, lpCancel, { passive: true }));
+    document.addEventListener('mousedown', e => { if (!('ontouchstart' in window)) lpStart(e); });
+    document.addEventListener('mousemove', lpMove);
+    document.addEventListener('mouseup', lpCancel);
+    document.addEventListener('scroll', lpCancel, true);
+    document.addEventListener('contextmenu', e => { if (Date.now() - lpFired < 1500 && e.target.closest?.('.mes_text')) e.preventDefault(); }, true);
 }
 
 /* ---------------- 采集弹窗 ---------------- */
@@ -1179,6 +1218,7 @@ function renderSettings() {
     <div class="sz-sec-title">卡片与摘录</div>
     <label class="sz-row"><span class="sz-row-l">卡片跟随「全局字体」</span><span class="sz-switch"><input type="checkbox" data-k="followFont" ${s.followFont ? 'checked' : ''}><i></i></span></label>
     <label class="sz-row"><span class="sz-row-l">卡片显示我的批注</span><span class="sz-switch"><input type="checkbox" data-k="showNote" ${s.showNote ? 'checked' : ''}><i></i></span></label>
+    <label class="sz-row"><span class="sz-row-l">长按消息直接摘录</span><span class="sz-switch"><input type="checkbox" data-k="longPress" ${s.longPress !== false ? 'checked' : ''}><i></i></span></label>
     <label class="sz-row"><span class="sz-row-l">选中文字时显示「摘录」按钮</span><span class="sz-switch"><input type="checkbox" data-k="selBtn" ${s.selBtn ? 'checked' : ''}><i></i></span></label>
   </section>
   <section class="sz-card">
@@ -1296,6 +1336,7 @@ function init() {
         }
     } catch (e) { /* ignore */ }
     document.addEventListener('selectionchange', onSelChange);
+    bindLongPress();
     document.addEventListener('scroll', () => { if (selBtn?.classList.contains('show')) { const i = selInfo(); if (i) placeSelBtn(i.range); else hideSelBtn(); } }, true);
     let tries = 0;
     const t = setInterval(() => { ui(); watch(); if ((document.getElementById('sz-settings') && document.getElementById('sz-wand') && mo) || ++tries > 30) clearInterval(t); }, 1000);
