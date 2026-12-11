@@ -2,9 +2,11 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成海棠 / 晋江 / 推特风读者评论；多款模板生成摘抄卡片 PNG。
 const MODULE = 'shuzhai';
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const NAME = '书摘';
 const CHANGELOG = [
+    '长按改回系统选字：长按后拖动蓝色把手选出想要的那一小段，再点选区下方的「摘录」',
+    '想长按直接收整条消息，可在设置里打开',
     '修复：安卓上长按消息、选中文字没有反应（兼容自定义美化主题）',
     '新增：长按聊天消息直接摘录（可在设置里关闭）',
     '全新扩展「书摘」上线',
@@ -24,7 +26,7 @@ function S() {
     const all = ctx().extensionSettings;
     if (!all[MODULE] || typeof all[MODULE] !== 'object') all[MODULE] = {};
     const s = all[MODULE];
-    const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'haitang', sort: 'new', selBtn: true, longPress: true, retry429: true };
+    const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'haitang', sort: 'new', selBtn: true, lpWhole: false, retry429: true };
     for (const k in d) if (s[k] === undefined) s[k] = d[k];
     return s;
 }
@@ -243,7 +245,7 @@ function placeSelBtn(range) {
     b.classList.add('show');
     const bw = b.offsetWidth || 76, bh = b.offsetHeight || 34;
     // 安卓系统的选择菜单在选区上方，按钮放在选区下方（放不下才放上方）
-    let top = r.bottom + 14; if (top + bh > vh - 8) top = Math.max(8, (rects[0] || r).top - bh - 12);
+    let top = r.bottom + 42; if (top + bh > vh - 8) top = Math.max(8, (rects[0] || r).top - bh - 12);
     let left = clamp(r.left + r.width / 2 - bw / 2, 8, vw - bw - 8);
     b.style.top = top + 'px'; b.style.left = left + 'px';
 }
@@ -252,7 +254,7 @@ function placeSelBtn(range) {
 let lpT = 0, lpX = 0, lpY = 0, lpMes = null, lpFired = 0;
 function lpCancel() { clearTimeout(lpT); lpT = 0; lpMes?.classList.remove('sz-lp'); lpMes = null; }
 function lpStart(e) {
-    if (S().longPress === false) return;
+    if (!S().lpWhole) return;
     const t = e.touches ? e.touches[0] : e;
     if (e.touches && e.touches.length > 1) { lpCancel(); return; }
     if (!e.touches && e.button !== 0) return;
@@ -284,7 +286,7 @@ function bindLongPress() {
     document.addEventListener('scroll', lpCancel, true);
     // 安卓长按会触发 contextmenu（同时开始系统选字），以它为主触发
     document.addEventListener('contextmenu', e => {
-        if (S().longPress === false) return;
+        if (!S().lpWhole) return;
         const m = e.target.closest?.('.mes, [mesid]'); if (!m || e.target.closest('textarea, input, .sz-root')) return;
         if (Date.now() - lpFired < 1500) { e.preventDefault(); return; }
         lpCancel(); lpFired = Date.now(); e.preventDefault();
@@ -1225,7 +1227,7 @@ function renderSettings() {
     <div class="sz-sec-title">卡片与摘录</div>
     <label class="sz-row"><span class="sz-row-l">卡片跟随「全局字体」</span><span class="sz-switch"><input type="checkbox" data-k="followFont" ${s.followFont ? 'checked' : ''}><i></i></span></label>
     <label class="sz-row"><span class="sz-row-l">卡片显示我的批注</span><span class="sz-switch"><input type="checkbox" data-k="showNote" ${s.showNote ? 'checked' : ''}><i></i></span></label>
-    <label class="sz-row"><span class="sz-row-l">长按消息直接摘录</span><span class="sz-switch"><input type="checkbox" data-k="longPress" ${s.longPress !== false ? 'checked' : ''}><i></i></span></label>
+    <label class="sz-row"><span class="sz-row-l">长按直接摘录整条消息</span><span class="sz-switch"><input type="checkbox" data-k="lpWhole" ${s.lpWhole ? 'checked' : ''}><i></i></span></label>
     <label class="sz-row"><span class="sz-row-l">选中文字时显示「摘录」按钮</span><span class="sz-switch"><input type="checkbox" data-k="selBtn" ${s.selBtn ? 'checked' : ''}><i></i></span></label>
   </section>
   <section class="sz-card">
