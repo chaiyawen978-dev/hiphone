@@ -263,3 +263,7 @@
 .sz-settings .sz-btn { height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid #1f2125; background: linear-gradient(180deg, #34373d, #1f2125); color: #fff; font-weight: 600; cursor: pointer; }
 .mes_button.sz-mes-btn { opacity: .75; }
 .mes.sz-lp .mes_text { transition: opacity .35s ease .12s; opacity: .72; }
+.sz-cap-quick { display: flex; gap: 10px; margin-top: 14px; }
+.sz-cap-quick .sz-btn { flex: 1; height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.sz-cap-quick .sz-btn svg { width: 16px; height: 16px; }
+.sz-cap-quick + .sz-modal-foot { margin-top: 10px; }

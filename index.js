@@ -2,9 +2,10 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成海棠 / 晋江 / 推特风读者评论；多款模板生成摘抄卡片 PNG。
 const MODULE = 'shuzhai';
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const NAME = '书摘';
 const CHANGELOG = [
+    '摘录弹窗里直接「生成评论」「生成图片」，自动保存，不用再进书摘本',
     '长按改回系统选字：长按后拖动蓝色把手选出想要的那一小段，再点选区下方的「摘录」',
     '想长按直接收整条消息，可在设置里打开',
     '修复：安卓上长按消息、选中文字没有反应（兼容自定义美化主题）',
@@ -315,6 +316,10 @@ async function openCapture(mesEl, presetText) {
     <textarea class="sz-ta sz-cap-note" rows="2" placeholder="写点想法……"></textarea>
     <label class="sz-lbl">标签 <em>空格分隔，可选</em></label>
     <input class="sz-input sz-cap-tags" type="text" placeholder="如：名场面 告白">
+    <div class="sz-cap-quick">
+      <button class="sz-btn" data-x="gen">${ICON.spark}<span>生成评论</span></button>
+      <button class="sz-btn" data-x="img">${ICON.img}<span>生成图片</span></button>
+    </div>
     <div class="sz-modal-foot">
       <button class="sz-btn" data-x="close">取消</button>
       <button class="sz-btn sz-btn-primary" data-x="save">存入书摘本</button>
@@ -331,10 +336,10 @@ async function openCapture(mesEl, presetText) {
         if (e.target === box) { if (Date.now() - openedAt > 450) close(); return; }
         const b = e.target.closest('[data-x]'); if (!b) return;
         if (b.dataset.x === 'close') close();
-        if (b.dataset.x === 'save') {
+        if (['save', 'gen', 'img'].includes(b.dataset.x)) {
             const t = box.querySelector('.sz-cap-text').value.trim();
             if (!t) { toast('摘录内容不能为空', 'warning'); return; }
-            b.disabled = true;
+            box.querySelectorAll('[data-x]').forEach(x => x.disabled = true);
             const avatar = info.avatar !== undefined ? info.avatar : await avP;
             const ex = {
                 id: uid(), text: t, note: box.querySelector('.sz-cap-note').value.trim(),
@@ -342,8 +347,12 @@ async function openCapture(mesEl, presetText) {
                 fav: false, charName: info.charName, charAvatar: avatar || '', isUser: info.isUser,
                 chatId: info.chatId, chatName: info.chatName, mesId: info.mesId, saidAt: info.saidAt, savedAt: Date.now(), comments: {},
             };
-            try { if (!CACHE) await loadAll(); await saveEx(ex); toast('已存入书摘本', 'success'); close(); if (sheet) renderList(); }
-            catch (err) { b.disabled = false; toast('保存失败：' + (err.message || err), 'error'); }
+            try {
+                if (!CACHE) await loadAll(); await saveEx(ex); close();
+                if (b.dataset.x === 'save') { toast('已存入书摘本', 'success'); if (sheet) renderList(); return; }
+                await openDirect(ex.id, b.dataset.x);
+            }
+            catch (err) { box.querySelectorAll('[data-x]').forEach(x => x.disabled = false); toast('保存失败：' + (err.message || err), 'error'); }
         }
     });
 }
@@ -989,7 +998,17 @@ function openBook() {
     loadAll().then(renderList).catch(e => toast('读取书摘失败：' + errText(e), 'error'));
     requestAnimationFrame(() => sheet.classList.add('open'));
 }
-function closeBook() { sheet?.classList.remove('open'); }
+function closeBook() { sheet?.classList.remove('open'); V.direct = false; }
+async function openDirect(id, what) {
+    openBook(); await loadAll(); renderList();
+    V.direct = true; openDetail(id);
+    const p = sheet.querySelector('.sz-p-detail');
+    if (what === 'gen') { onDetailAct('gen', p.querySelector('.sz-gen')); }
+    else if (what === 'img') {
+        const tp = p.querySelector('.sz-tpls'); setTimeout(() => tp?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 350);
+        setTimeout(() => exportImage(curEx(), S().tpl), 450);
+    }
+}
 function go(page) {
     V.page = page;
     sheet.querySelectorAll('.sz-page').forEach(p => p.classList.toggle('on', p.classList.contains('sz-p-' + page)));
@@ -1068,7 +1087,7 @@ function bindBook() {
             const act = b.dataset.act;
             if (act === 'close') closeBook();
             else if (act === 'settings') { renderSettings(); go('settings'); }
-            else if (act === 'back') { go('list'); renderList(); }
+            else if (act === 'back') { if (V.direct && V.page === 'detail') { closeBook(); return; } go('list'); renderList(); }
             else if (act === 'sort') { S().sort = S().sort === 'old' ? 'new' : 'old'; save(); renderList(); toast(S().sort === 'old' ? '最早的在前' : '最新的在前', 'mini'); }
             else if (act === 'selmode') { V.select = !V.select; V.sel.clear(); renderList(); }
             else if (act === 'selall') { const l = filtered(); if (V.sel.size === l.length) V.sel.clear(); else l.forEach(x => V.sel.add(x.id)); renderList(); }
