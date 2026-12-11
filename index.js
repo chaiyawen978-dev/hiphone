@@ -2,9 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成海棠 / 晋江 / 推特风读者评论；多款模板生成摘抄卡片 PNG。
 const MODULE = 'shuzhai';
-const VERSION = '1.0.5';
+const VERSION = '1.0.6';
+function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
+document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '修复：详情页偶尔整页往左偏移、标题和内容被切掉的问题',
     '卡片可以自己调颜色了：每个模板都能改背景、纸张、正文、主题色、次要文字、评论区颜色，点「调色」即可，随时「恢复默认」',
     '新增「自定义」模板：干净的极简卡片，颜色、字号、圆角、头像 / 日期 / 出处 / 评论显示都由你决定，评论口吻自选',
     '新增 7 款模板：网易云热评、微信朋友圈、小红书笔记、微信读书划线、电影字幕截图、手写信纸、豆包 AI 对话，评论口吻跟着平台走',
@@ -1495,7 +1498,7 @@ async function openDirect(id, what) {
     const p = sheet.querySelector('.sz-p-detail');
     if (what === 'gen') { onDetailAct('gen', p.querySelector('.sz-gen')); }
     else if (what === 'img') {
-        const tp = p.querySelector('.sz-tpls'); setTimeout(() => tp?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 350);
+        const tp = p.querySelector('.sz-tpls'); setTimeout(() => tp?.scrollIntoView({ block: 'start', inline: 'start', behavior: 'smooth' }), 350); setTimeout(szFixX, 800);
         setTimeout(() => exportImage(curEx(), S().tpl), 450);
     }
 }
@@ -1607,7 +1610,7 @@ function bindBook() {
 
 /* ---------------- 详情 ---------------- */
 function curEx() { return (CACHE || []).find(x => x.id === V.cur); }
-function openDetail(id) {
+function openDetail(id) { setTimeout(szFixX, 0); setTimeout(szFixX, 450);
     V.cur = id; const ex = curEx(); if (!ex) return;
     const t = tplOf(S().tpl); if (t.voice) V.voice = t.voice;
     const p = sheet.querySelector('.sz-p-detail');
@@ -1666,7 +1669,7 @@ function openDetail(id) {
     go('detail'); p.querySelector('.sz-body').scrollTop = 0;
     renderDetailBits();
 }
-function renderDetailBits() {
+function renderDetailBits() { setTimeout(szFixX, 0);
     const p = sheet.querySelector('.sz-p-detail'); const ex = curEx(); if (!ex) return;
     p.querySelector('.sz-dfav').innerHTML = ex.fav ? ICON.starF : ICON.star;
     p.querySelector('.sz-dfav').classList.toggle('fav', !!ex.fav);
@@ -1676,7 +1679,7 @@ function renderDetailBits() {
         const c = tplColors(b.dataset.t); const i = b.querySelector('i'); i.style.background = c.paper; i.style.borderColor = c.accent; i.querySelector('s').style.background = c.accent;
         b.classList.toggle('tuned', isCustomized(b.dataset.t) || (b.dataset.t === 'custom' && !!Object.keys(S().custom || {}).length));
     });
-    p.querySelector('.sz-voice button.on')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    { const vb = p.querySelector('.sz-voice button.on'), vs = vb?.parentElement; if (vb && vs) vs.scrollLeft = Math.max(0, vb.offsetLeft - (vs.clientWidth - vb.offsetWidth) / 2); }
     renderTune();
     p.querySelector('.sz-tpl-name').textContent = tplOf(S().tpl).name + (tplOf(S().tpl).voice ? ` · ${VOICES[tplOf(S().tpl).voice]}评论` : ' · 不含评论');
     renderComments(); renderPreview();
@@ -1762,7 +1765,7 @@ async function onDetailAct(act, b) {
     else if (act === 'tpl') {
         S().tpl = b.dataset.t; save(); const t = tplOf(b.dataset.t); if (t.voice) V.voice = t.voice; renderDetailBits();
     }
-    else if (act === 'tune') { V.tune = !V.tune; renderTune(); if (V.tune) setTimeout(() => sheet.querySelector('.sz-p-detail .sz-tune')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); }
+    else if (act === 'tune') { V.tune = !V.tune; renderTune(); if (V.tune) setTimeout(() => sheet.querySelector('.sz-p-detail .sz-tune')?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'smooth' }), 30); setTimeout(szFixX, 400); }
     else if (act === 'gen') {
         const voice = V.voice;
         const t = tplOf(S().tpl);
