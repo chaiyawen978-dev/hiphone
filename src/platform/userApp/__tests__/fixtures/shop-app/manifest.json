@@ -1,8 +1,0 @@
-{
-  "id": "test-shop",
-  "name": "测试商场",
-  "version": "1.0.0",
-  "entry": "App.tsx",
-  "icon": "icon.svg",
-  "perspectiveAware": false
-}
