@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.2';
+const VERSION = '1.2.3';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.3：黑胶唱片改成居中的整张唱片，角色头像做成正中的圆形标签（带白边和中心孔），「调整图片」可调圆标大小、缩放和位置',
     '1.2.2：模板里的头像 / 封面 / 照片都能自己调大小、图内缩放、拖动位置（详情页预览下方「调整图片」，按模板保存，导出同样生效）；黑胶唱片露出完整标签和中心孔、曲目直接用原文；书架文件夹改成纯 iOS 蓝色文件夹',
     '书摘本首页改成「书架」：按角色自动分成文件夹（仿 iOS 文件 App），可切换网格 / 列表、按最近 / 名称 / 数量排序；点文件夹看该角色的摘录，「全部」看所有',
     '新增 19 个图片模板：AO3 作品页、LOFTER、番茄/起点段评、Kindle 标注、微信聊天、iMessage、微博热搜、豆瓣小组、知乎回答、QQ 空间说说、拍立得、票根、书签、明信片、便利贴墙、小票、黑胶唱片封套、报纸剪报、歌单封面',
@@ -1929,8 +1930,7 @@ MORE.vinyl = K => {
     const dur = x => { const s = 60 + Array.from(x).length * 4; return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
     const y = new Date(ex.saidAt).getFullYear();
     return `<div class="szc szc-vn">
-<div class="vn-stage"><div class="vn-pack" data-szbox="1"><div class="vn-rec"><span class="vn-lab"><b>SIDE A</b><small>${esc(Array.from(nm).slice(0, 6).join(''))}</small></span><i class="vn-hole"></i></div>
-<div class="vn-sleeve">${photoBox(K, 'vn-photo')}<span class="vn-st">${esc(book)}</span></div></div></div>
+<div class="vn-stage"><div class="vn-rec">${photoBox(K, 'vn-lab').replace('<span ', '<span data-szbox="1" ')}<i class="vn-hole"></i></div></div>
 <div class="vn-info"><div class="vn-title">${esc(book)}</div><div class="vn-meta">${esc(nm)} · ${y} · ${tr.length} 首</div></div>
 <div class="vn-side">SIDE A</div>
 <div class="vn-list">${tr.map((x, i) => `<div class="vn-tr"><span class="vn-n">A${i + 1}</span><span class="vn-t k-text">${esc(x)}</span><span class="vn-d">${dur(x)}</span></div>`).join('')}</div>
@@ -1940,16 +1940,13 @@ ${note ? `<div class="vn-note"><b>Liner Notes</b>${esc(note)}</div>` : ''}
 };
 CSS_MORE += `
 .szc-vn{background:var(--c-bg);padding:22px 20px 18px;}
-.szc-vn .vn-stage{position:relative;min-height:204px;display:flex;align-items:center;}
-.szc-vn .vn-pack{position:relative;flex:none;width:176px;height:176px;}
-.szc-vn .vn-rec{position:absolute;left:68.2%;top:50%;width:113.6%;aspect-ratio:1;transform:translateY(-50%);border-radius:50%;background:repeating-radial-gradient(circle,#181818 0,#181818 2px,#2a2a2a 2.6px,#181818 3.4px);box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;}
-.szc-vn .vn-lab{width:37%;aspect-ratio:1;border-radius:50%;background:var(--c-ac);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;line-height:1.25;padding-bottom:14px;box-sizing:border-box;}
-.szc-vn .vn-lab b{font-size:9.5px;letter-spacing:1px;white-space:nowrap;}
-.szc-vn .vn-lab small{font-size:8.5px;opacity:.9;max-width:60px;white-space:nowrap;overflow:hidden;}
-.szc-vn .vn-hole{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--c-bg);box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.25);}
-.szc-vn .vn-sleeve{position:absolute;inset:0;z-index:1;box-shadow:0 6px 18px rgba(0,0,0,.22);overflow:hidden;background:#222;}
-.szc-vn .vn-photo{display:block;width:100%;height:100%;}
-.szc-vn .vn-st{position:absolute;left:10px;right:10px;bottom:9px;font-family:Georgia,${F_SERIF};font-size:18px;font-weight:700;color:#fff;text-shadow:0 1px 5px rgba(0,0,0,.6);line-height:1.2;}
+.szc-vn .vn-stage{display:flex;justify-content:center;padding:4px 0 2px;}
+.szc-vn .vn-rec{position:relative;width:270px;height:270px;flex:none;border-radius:50%;overflow:hidden;background:repeating-radial-gradient(circle,#161616 0,#161616 2px,#2b2b2b 2.6px,#161616 3.4px);box-shadow:0 6px 18px rgba(0,0,0,.28),inset 0 0 0 6px #0e0e0e;display:flex;align-items:center;justify-content:center;}
+.szc-vn .vn-rec::after{content:"";position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,rgba(255,255,255,.12),transparent 38%,transparent 62%,rgba(255,255,255,.07));pointer-events:none;}
+.szc-vn .vn-lab{position:relative;display:block;width:112px;height:112px;flex:none;border-radius:50%;overflow:hidden;box-sizing:border-box;border:2.5px solid #fff;background:var(--c-ac);}
+.szc-vn .vn-lab img{display:block;width:100%;height:100%;object-fit:cover;}
+.szc-vn .vn-lab.k-ph i{font-size:44px;color:#fff;}
+.szc-vn .vn-hole{position:absolute;z-index:2;left:50%;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--c-bg);box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.35),0 0 0 1px rgba(255,255,255,.5);}
 .szc-vn .vn-info{margin-top:16px;}
 .szc-vn .vn-title{font-size:20px;font-weight:800;}
 .szc-vn .vn-meta{font-size:12.5px;color:var(--c-sub);margin-top:2px;}
@@ -3061,7 +3058,7 @@ function renderTune() {
     });
 }
 /* ---------------- 模板图片调整（大小 / 图内缩放 / 拖动位置，按模板全局保存） ---------------- */
-const IA_NAMES = { 'ht-av': '头像', 'x-av': '头像', 'wy-cover': '封面', 'wy-av': '头像', 'pq-av': '头像', 'xh-cover': '封面图', 'mv-img': '画面', 'db-av': '顶部头像', 'db-aav': '对话头像', 'cu-av': '头像', 'cu-cav': '评论头像', 'pl-photo': '照片', 'pc-photo': '正面照片', 'pc-sp': '邮票', 'vn-photo': '唱片封套', 'nw-photo': '新闻配图', 'pls-photo': '歌单封面' };
+const IA_NAMES = { 'ht-av': '头像', 'x-av': '头像', 'wy-cover': '封面', 'wy-av': '头像', 'pq-av': '头像', 'xh-cover': '封面图', 'mv-img': '画面', 'db-av': '顶部头像', 'db-aav': '对话头像', 'cu-av': '头像', 'cu-cav': '评论头像', 'pl-photo': '照片', 'pc-photo': '正面照片', 'pc-sp': '邮票', 'vn-lab': '唱片圆标头像', 'nw-photo': '新闻配图', 'pls-photo': '歌单封面' };
 const IA_D = { s: 1, z: 1 };
 function iaSlots(card) {
     const m = new Map();
