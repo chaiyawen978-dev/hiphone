@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '书摘本首页改成「书架」：按角色自动分成文件夹（仿 iOS 文件 App），可切换网格 / 列表、按最近 / 名称 / 数量排序；点文件夹看该角色的摘录，「全部」看所有',
     '新增 19 个图片模板：AO3 作品页、LOFTER、番茄/起点段评、Kindle 标注、微信聊天、iMessage、微博热搜、豆瓣小组、知乎回答、QQ 空间说说、拍立得、票根、书签、明信片、便利贴墙、小票、黑胶唱片封套、报纸剪报、歌单封面',
     '新增 7 种评论口吻：AO3（中英混评 + 角色本人自评）、Lofter、段评、微博、豆瓣、知乎、QQ空间，生成后照旧存进这条书摘',
     'AO3「角色自评」：角色用自己的口吻评论自己说的这句话，显示在评论区最上面',
@@ -26,7 +27,7 @@ function S() {
     const all = ctx().extensionSettings;
     if (!all[MODULE] || typeof all[MODULE] !== 'object') all[MODULE] = {};
     const s = all[MODULE];
-    const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'custom', sort: 'new', selBtn: true, lpWhole: false, retry429: true, chapShow: true, chapFmt: '第{n}章', ntTitle: 'none', ntTitleText: '', lastVoice: '', keepImgs: true };
+    const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'custom', sort: 'new', selBtn: true, lpWhole: false, retry429: true, chapShow: true, chapFmt: '第{n}章', ntTitle: 'none', ntTitleText: '', lastVoice: '', keepImgs: true, shelfView: 'grid', shelfSort: 'recent' };
     for (const k in d) if (s[k] === undefined) s[k] = d[k];
     return s;
 }
@@ -2655,7 +2656,7 @@ async function pickVoice(ex) {
 
 /* ---------------- 书摘本 ---------------- */
 let sheet = null;
-const V = { q: '', who: '*', fav: false, select: false, sel: new Set(), cur: null, page: 'list', voice: 'haitang', tune: false };
+const V = { q: '', folder: null, who: '*', fav: false, select: false, sel: new Set(), cur: null, page: 'list', voice: 'haitang', tune: false };
 function openBook() {
     injectCardCss();
     if (sheet) { sheet.classList.add('open'); loadAll().then(renderList); return; }
@@ -2665,17 +2666,21 @@ function openBook() {
     <div class="sz-grab"></div>
     <div class="sz-pages">
       <section class="sz-page sz-p-list">
-        <header class="sz-head">
-          <div class="sz-title"><span class="sz-logo">${ICON.book}</span><div><b>书摘本</b><small class="sz-sum"></small></div></div>
+        <header class="sz-head sz-shelf-head">
+          <button class="sz-shelf-back" data-act="shelf" aria-label="返回书架">${ICON.back}<span>书架</span></button>
+          <span class="sz-grow"></span>
           <div class="sz-head-acts">
+            <button class="sz-icon-btn sz-viewmode" data-act="viewmode" aria-label="网格 / 列表"></button>
+            <button class="sz-icon-btn sz-selmode" data-act="selmode" aria-label="多选">${ICON.select}</button>
             <button class="sz-icon-btn" data-act="settings" aria-label="设置">${ICON.gear}</button>
             <button class="sz-icon-btn" data-act="close" aria-label="关闭">${ICON.close}</button>
           </div>
         </header>
+        <div class="sz-bigtitle"><h2 class="sz-bt">书架</h2><small class="sz-sum"></small></div>
         <div class="sz-tools">
           <div class="sz-search"><span>${ICON.search}</span><input class="sz-input sz-q" type="search" placeholder="搜索摘录、批注、标签"></div>
           <button class="sz-icon-btn sz-sort" data-act="sort" aria-label="排序">${ICON.sort}</button>
-          <button class="sz-icon-btn sz-selmode" data-act="selmode" aria-label="多选">${ICON.select}</button>
+          <button class="sz-sortsel" data-act="shelfsort" aria-label="排序"></button>
         </div>
         <div class="sz-chips"></div>
         <div class="sz-body sz-list"></div>
@@ -2719,39 +2724,87 @@ function go(page) {
 }
 function filtered() {
     let a = (CACHE || []).slice();
-    if (V.who !== '*') a = a.filter(x => x.charName === V.who);
+    if (V.who !== '*') a = a.filter(x => groupKey(x) === V.who);
     if (V.fav) a = a.filter(x => x.fav);
     if (V.q) { const q = V.q.toLowerCase(); a = a.filter(x => [x.text, x.note, x.charName, bookTitle(x), ...(x.tags || [])].join('\n').toLowerCase().includes(q)); }
     const k = x => x.saidAt || x.savedAt;
     a.sort((p, q) => S().sort === 'old' ? k(p) - k(q) : k(q) - k(p));
     return a;
 }
+function groupKey(x) { return String(x?.charName || '').trim() || '未分类'; }
+function folderAvatar(list) { for (const x of list) { const u = x.charAvatar || fullAvatarUrl(x); if (u) return u; } return ''; }
+function shelfGroups() {
+    const m = new Map();
+    for (const x of CACHE || []) { const k = groupKey(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
+    const t = x => x.savedAt || x.saidAt || 0;
+    let g = [...m.entries()].map(([name, list]) => { list.sort((a, b) => t(b) - t(a)); return { name, list, n: list.length, last: t(list[0]), av: name === '未分类' ? '' : folderAvatar(list) }; });
+    if (V.q) { const q = V.q.toLowerCase(); g = g.map(f => f.name.toLowerCase().includes(q) ? f : { ...f, hit: f.list.filter(x => [x.text, x.note, bookTitle(x), ...(x.tags || [])].join('\n').toLowerCase().includes(q)).length }).filter(f => f.hit !== 0); }
+    const so = S().shelfSort;
+    g.sort((a, b) => so === 'name' ? a.name.localeCompare(b.name, 'zh-Hans-CN') : so === 'count' ? (b.n - a.n || b.last - a.last) : (b.last - a.last));
+    const un = g.findIndex(f => f.name === '未分类'); if (un >= 0 && so !== 'count') g.push(g.splice(un, 1)[0]);
+    return g;
+}
+const SHELF_SORT = { recent: '最近', name: '名称', count: '数量' };
+const FOLDER_SVG = '<svg class="sz-fd-svg" viewBox="0 0 120 92" aria-hidden="true"><path d="M8 14a8 8 0 0 1 8-8h28.5a8 8 0 0 1 6.2 2.9L57 16h47a8 8 0 0 1 8 8v4H8z" fill="#9fcdf5"/><rect x="4" y="22" width="112" height="66" rx="9" fill="#b9dcfa"/><path d="M4 31a9 9 0 0 1 9-9h94a9 9 0 0 1 9 9v2H4z" fill="#c9e4fb"/></svg>';
+const ICON_GRID = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>';
+const ICON_LIST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1" fill="currentColor"/><circle cx="4.8" cy="12" r="1" fill="currentColor"/><circle cx="4.8" cy="17.5" r="1" fill="currentColor"/></svg>';
+const ICON_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
+function folderIcon(f, all) {
+    const badge = all ? `<span class="sz-fd-all">${ICON.book}</span>` : `<span class="sz-fd-av sz-av">${avatarInner(f.av, f.name === '未分类' ? '?' : f.name)}</span>`;
+    return `<span class="sz-fd-ic">${FOLDER_SVG}${badge}</span>`;
+}
+function renderShelf(box) {
+    const all = CACHE || [];
+    const g = shelfGroups(); const grid = S().shelfView !== 'list';
+    const allF = { name: '全部', n: all.length, last: all.reduce((m, x) => Math.max(m, x.savedAt || x.saidAt || 0), 0) };
+    const cell = (f, isAll) => {
+        const day = f.last ? fmt(f.last, 'dot') : '';
+        const sub = `${f.hit ? `${f.hit} 条匹配` : `${f.n} 条`}${day ? ` · ${day}` : ''}`;
+        return grid
+            ? `<button class="sz-fd" data-folder="${isAll ? '*' : esc(f.name)}">${folderIcon(f, isAll)}<b class="sz-fd-name">${esc(f.name)}</b><small class="sz-fd-sub">${f.hit ? `${f.hit} 条匹配` : `${f.n} 条`}</small>${day ? `<small class="sz-fd-sub">${day}</small>` : ''}</button>`
+            : `<button class="sz-fr" data-folder="${isAll ? '*' : esc(f.name)}">${folderIcon(f, isAll)}<span class="sz-fr-main"><b>${esc(f.name)}</b><small>${sub}</small></span><span class="sz-fr-chev">${ICON_CHEV}</span></button>`;
+    };
+    const showAll = !V.q || '全部'.includes(V.q);
+    if (!g.length && !showAll) { box.innerHTML = `<div class="sz-empty"><b>没有符合条件的文件夹</b></div>`; return; }
+    box.innerHTML = `<div class="${grid ? 'sz-shelf-grid' : 'sz-shelf-rows'}">${showAll ? cell(allF, true) : ''}${g.map(f => cell(f, false)).join('')}</div>`;
+}
 function renderChips() {
     const box = sheet.querySelector('.sz-chips');
-    const cnt = new Map(); const av = new Map();
-    (CACHE || []).forEach(x => { cnt.set(x.charName, (cnt.get(x.charName) || 0) + 1); if (x.charAvatar && !av.has(x.charName)) av.set(x.charName, x.charAvatar); });
-    if (V.who !== '*' && !cnt.has(V.who)) V.who = '*';
-    const favN = (CACHE || []).filter(x => x.fav).length;
-    box.innerHTML = `<button class="sz-chip${V.who === '*' && !V.fav ? ' on' : ''}" data-who="*">全部 <em>${(CACHE || []).length}</em></button>`
-        + `<button class="sz-chip${V.fav ? ' on' : ''}" data-fav="1">${ICON.starF}收藏 <em>${favN}</em></button>`
-        + Array.from(cnt.entries()).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<button class="sz-chip${V.who === n ? ' on' : ''}" data-who="${esc(n)}"><span class="sz-av sz-av-18">${avatarInner(av.get(n), n)}</span>${esc(n)} <em>${c}</em></button>`).join('');
+    if (V.folder == null) { box.innerHTML = ''; return; }
+    const pool = (CACHE || []).filter(x => V.folder === '*' || groupKey(x) === V.folder);
+    const favN = pool.filter(x => x.fav).length;
+    box.innerHTML = `<button class="sz-chip${!V.fav ? ' on' : ''}" data-fav="0">全部 <em>${pool.length}</em></button>`
+        + `<button class="sz-chip${V.fav ? ' on' : ''}" data-fav="1">${ICON.starF}收藏 <em>${favN}</em></button>`;
 }
+function openFolder(k) { V.folder = k; V.who = k; V.fav = false; V.select = false; V.sel.clear(); V.q = ''; const q = sheet.querySelector('.sz-q'); if (q) q.value = ''; renderList(); sheet.querySelector('.sz-list').scrollTop = 0; }
 function renderList() {
     if (!sheet) { renderPanel(); return; }
-    renderChips(); renderPanel();
     const all = CACHE || [];
-    const chars = new Set(all.map(x => x.charName)).size;
-    sheet.querySelector('.sz-sum').textContent = all.length ? `${all.length} 条摘录 · ${chars} 个角色` : '选中聊天里的句子，点「摘录」';
+    if (V.folder != null && V.folder !== '*' && !all.some(x => groupKey(x) === V.folder)) { V.folder = null; V.who = '*'; }
+    const shelf = V.folder == null;
+    renderChips(); renderPanel();
+    const pg = sheet.querySelector('.sz-p-list');
+    pg.classList.toggle('shelf', shelf); pg.classList.toggle('folder', !shelf);
+    sheet.querySelector('.sz-bt').textContent = shelf ? '书架' : V.folder === '*' ? '全部' : V.folder;
+    const chars = new Set(all.map(groupKey)).size;
+    const inF = shelf ? all : all.filter(x => V.folder === '*' || groupKey(x) === V.folder);
+    sheet.querySelector('.sz-sum').textContent = !all.length ? '选中聊天里的句子，点「摘录」' : shelf ? `${chars} 个文件夹 · ${all.length} 条摘录` : `${inF.length} 条摘录`;
+    sheet.querySelector('.sz-q').placeholder = shelf ? '搜索角色或摘录' : '搜索摘录、批注、标签';
+    sheet.querySelector('.sz-viewmode').innerHTML = S().shelfView === 'list' ? ICON_GRID : ICON_LIST;
+    sheet.querySelector('.sz-viewmode').title = S().shelfView === 'list' ? '网格' : '列表';
+    sheet.querySelector('.sz-sortsel').innerHTML = `${ICON.sort}<span>${SHELF_SORT[S().shelfSort] || '最近'}</span>`;
     sheet.querySelector('.sz-sort').classList.toggle('flip', S().sort === 'old');
     sheet.querySelector('.sz-sort').title = S().sort === 'old' ? '最早在前' : '最新在前';
     sheet.querySelector('.sz-selmode').classList.toggle('on', V.select);
-    sheet.querySelector('.sz-p-list').classList.toggle('selecting', V.select);
+    pg.classList.toggle('selecting', V.select && !shelf);
     sheet.querySelector('.sz-selcount').textContent = `已选 ${V.sel.size}`;
-    const list = filtered(); const box = sheet.querySelector('.sz-list');
+    const box = sheet.querySelector('.sz-list');
     if (!all.length) {
         box.innerHTML = `<div class="sz-empty"><div class="sz-empty-ic">${ICON.quote}</div><b>书摘本还是空的</b><p>在聊天里长按选中一句话，点浮出的「摘录」；<br>或点消息工具栏里的 <i class="fa-solid fa-bookmark"></i> 摘下整条。</p></div>`;
         return;
     }
+    if (shelf) { renderShelf(box); return; }
+    const list = filtered();
     if (!list.length) { box.innerHTML = `<div class="sz-empty"><b>没有符合条件的摘录</b></div>`; return; }
     box.innerHTML = list.map(x => {
         const nC = Object.values(x.comments || {}).reduce((a, v) => a + (v?.list?.length || 0), 0);
@@ -2784,7 +2837,9 @@ function bindBook() {
     sheet.addEventListener('click', async e => {
         if (e.target === sheet) { closeBook(); return; }
         const chip = e.target.closest('.sz-chip');
-        if (chip) { if (chip.dataset.fav) { V.fav = !V.fav; if (V.fav) V.who = '*'; } else { V.who = chip.dataset.who; V.fav = false; } renderList(); return; }
+        if (chip) { V.fav = chip.dataset.fav === '1'; renderList(); return; }
+        const fd = e.target.closest('[data-folder]');
+        if (fd) { openFolder(fd.dataset.folder); return; }
         const im = e.target.closest('[data-img]');
         if (im) { const ex = curEx(); const m = ex?.images?.find(x => x.id === im.dataset.img); if (m) viewSavedImage(ex, m); return; }
         const b = e.target.closest('[data-act]');
@@ -2794,6 +2849,9 @@ function bindBook() {
             if (act === 'close') closeBook();
             else if (act === 'settings') { renderSettings(); go('settings'); }
             else if (act === 'back') { if (V.direct && V.page === 'detail') { closeBook(); return; } go('list'); renderList(); }
+            else if (act === 'shelf') { V.folder = null; V.who = '*'; V.fav = false; V.select = false; V.sel.clear(); V.q = ''; sheet.querySelector('.sz-q').value = ''; renderList(); }
+            else if (act === 'viewmode') { S().shelfView = S().shelfView === 'list' ? 'grid' : 'list'; save(); renderList(); }
+            else if (act === 'shelfsort') { const ks = Object.keys(SHELF_SORT); S().shelfSort = ks[(ks.indexOf(S().shelfSort) + 1) % ks.length]; save(); renderList(); toast('按' + SHELF_SORT[S().shelfSort] + '排序', 'mini'); }
             else if (act === 'sort') { S().sort = S().sort === 'old' ? 'new' : 'old'; save(); renderList(); toast(S().sort === 'old' ? '最早的在前' : '最新的在前', 'mini'); }
             else if (act === 'selmode') { V.select = !V.select; V.sel.clear(); renderList(); }
             else if (act === 'selall') { const l = filtered(); if (V.sel.size === l.length) V.sel.clear(); else l.forEach(x => V.sel.add(x.id)); renderList(); }
