@@ -336,7 +336,7 @@
 .sz-imgt small { font-size: 11px; color: #6b7078; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sz-pick .sz-tpls { margin-bottom: 6px; max-height: 236px; overflow-y: auto; overscroll-behavior: contain; padding: 1px; }
 .sz-pick-name { font-size: 12px; color: var(--sz-sub); margin: 2px 0 8px; }
-.sz-pick-prev { max-height: 340px; overflow: hidden; }
+.sz-pick-prev { max-height: 340px; overflow-y: auto; overflow-x: hidden; touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .sz-voices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 6px; }
 .sz-voices button { height: 40px; border-radius: 12px; border: 1px solid var(--sz-line); background: #fff; font-size: 14px !important; color: #3b3f46; }
 .sz-voices button.on { background: #2b2d31; border-color: #2b2d31; color: #fff; font-weight: 600; }

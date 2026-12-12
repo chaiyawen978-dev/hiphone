@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.8';
+const VERSION = '1.2.9';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.9：选择图片模板时下方预览可以上下滑动看完整卡片',
     '1.2.8：书架记住你选的风格（摘录后、重开、刷新都不再变回默认）；摘录状态栏等代码内容时只保留文字，去掉代码和标签（旧摘录显示时也会清理）',
     '1.2.7：导出新增「校园卡片」模板；头像改成手动截取：在裁剪框里用手指拖动图片定位、双指或 +/− 缩放，所见即所得，截取结果自动保存并用在所有模板和书架上',
     '1.2.6：修复书架和文件夹列表在手机上无法往下滑动的问题',
