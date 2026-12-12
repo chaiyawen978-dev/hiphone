@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.11';
+const VERSION = '1.2.12';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.12：书架封面改用高清原图（之前用的是 160px 小头像，所以糊）',
     '1.2.11：豆包模板改成「豆包回复角色」：角色的话作为发给豆包的消息，豆包在下面回复点评，附猜你想问（旧的豆包评论需重新生成）',
     '1.2.10：修复选择图片模板时卡片预览（如校园卡片）在手机上滑不动',
     '1.2.9：选择图片模板时下方预览可以上下滑动看完整卡片',
@@ -2850,7 +2851,7 @@ function filtered() {
     return a;
 }
 function groupKey(x) { return String(x?.charName || '').trim() || '未分类'; }
-function folderAvatar(list) { const c = list[0] && avCropOf(list[0]); if (c) return c; for (const x of list) { const u = x.charAvatar || fullAvatarUrl(x); if (u) return u; } return ''; }
+function folderAvatar(list) { const c = list[0] && avCropOf(list[0]); if (c) return c; for (const x of list) { const u = x.charPhoto || fullAvatarUrl(x); if (u) return u; } for (const x of list) if (x.charAvatar) return x.charAvatar; return ''; }
 function shelfGroups() {
     const m = new Map();
     for (const x of CACHE || []) { const k = groupKey(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
