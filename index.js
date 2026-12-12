@@ -8,6 +8,7 @@ document.addEventListener('scroll', e => { const t = e.target; if (t && t.scroll
 const NAME = '书摘';
 const CHANGELOG = [
     '1.2.4：书架右上新增「风格」切换：iOS 文件夹（默认）/ 实木书架 / 档案盒 / 唱片架 / 拍立得墙 / 校园卡片',
+    '1.2.5：唱片架改为圆形黑胶唱片（头像圆标居中）；书架新增「iOS 相册」风格；导出新增「相册」模板',
     '1.2.3：黑胶唱片改成居中的整张唱片，角色头像做成正中的圆形标签（带白边和中心孔），「调整图片」可调圆标大小、缩放和位置',
     '1.2.2：模板里的头像 / 封面 / 照片都能自己调大小、图内缩放、拖动位置（详情页预览下方「调整图片」，按模板保存，导出同样生效）；黑胶唱片露出完整标签和中心孔、曲目直接用原文；书架文件夹改成纯 iOS 蓝色文件夹',
     '书摘本首页改成「书架」：按角色自动分成文件夹（仿 iOS 文件 App），可切换网格 / 列表、按最近 / 名称 / 数量排序；点文件夹看该角色的摘录，「全部」看所有',
@@ -171,6 +172,7 @@ const TPLS = [
     { id: 'receipt', name: '小票打印纸', short: '小票', voice: null, sw: ['#ffffff', '#555555'] },
     { id: 'vinyl', name: '黑胶唱片封套', short: '黑胶', voice: null, sw: ['#f3efe8', '#1f1f1f'] },
     { id: 'news', name: '报纸剪报', short: '剪报', voice: null, sw: ['#f3eee2', '#2b2b2b'] },
+    { id: 'photos', name: 'iOS 相册', short: '相册', voice: null, sw: ['#ffffff', '#007aff'] },
     { id: 'playlist', name: '歌单封面', short: '歌单', voice: null, sw: ['#ffffff', '#e0646c'] },
     { id: 'custom', name: '自定义', short: '自定义', voice: undefined, sw: ['#ffffff', '#7c8db5'] },
 ];
@@ -214,6 +216,7 @@ const TPL_COLORS = {
     receipt: { bg: '#ecebe8', paper: '#ffffff', text: '#2b2b2b', accent: '#555555', sub: '#8c8c8c' },
     vinyl: { bg: '#f3efe8', paper: '#ffffff', text: '#1f1f1f', accent: '#c4553c', sub: '#8d877e' },
     news: { bg: '#e9e6df', paper: '#f4efe2', text: '#1f1d1a', accent: '#2b2b2b', sub: '#77715f' },
+    photos: { bg: '#ffffff', paper: '#ffffff', text: '#1c1c1e', accent: '#007aff', sub: '#8e8e93' },
     playlist: { bg: '#ffffff', paper: '#ffffff', text: '#333333', accent: '#e0646c', sub: '#999999' },
     custom: { bg: '#eef0f4', paper: '#ffffff', text: '#22252b', accent: '#7c8db5', sub: '#959aa4', cm: '#f7f8fa' },
 };
@@ -1961,6 +1964,41 @@ CSS_MORE += `
 .szc-vn .vn-foot{margin-top:12px;font-size:10.5px;color:var(--c-sub);}
 `;
 
+MORE.photos = K => {
+    const { ex, note, nm } = K;
+    const d = new Date(ex.saidAt);
+    const day = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+    const tm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const I = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+    return `<div class="szc szc-ph">
+<div class="ph-nav"><span class="ph-back">‹ 相簿</span><span class="ph-tt"><b>${day}</b><small>${tm}</small></span><span class="ph-ed">编辑</span></div>
+<div class="ph-stage">${photoBox(K, 'ph-img').replace('<span ', '<span data-szbox="1" ')}</div>
+<div class="ph-cap"><div class="ph-cap-h">说明</div><div class="ph-txt k-text" style="font-size:${fz(ex.text, 15, 13, 220, 90)}px">${paras(ex.text)}</div>${note ? `<div class="ph-note">${esc(note)}</div>` : ''}<div class="ph-meta">${esc(nm)} · ${fmt(ex.saidAt, 'dot')}</div></div>
+<div class="ph-bar"><span>${I('<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/>')}</span><span>${I('<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>')}</span><span>${I('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/>')}</span><span>${I('<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>')}</span></div>
+</div>`;
+};
+CSS_MORE += `
+.szc-ph{background:var(--c-bg);padding:0 0 6px;color:var(--c-tx);}
+.szc-ph .ph-nav{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px;}
+.szc-ph .ph-back,.szc-ph .ph-ed{flex:1;font-size:16px;color:var(--c-ac);}
+.szc-ph .ph-ed{text-align:right;}
+.szc-ph .ph-tt{flex:none;text-align:center;line-height:1.25;}
+.szc-ph .ph-tt b{display:block;font-size:15px;font-weight:600;}
+.szc-ph .ph-tt small{font-size:12px;color:var(--c-sub);}
+.szc-ph .ph-stage{background:#f2f2f7;padding:0;}
+.szc-ph .ph-img{display:block;width:100%;aspect-ratio:4/5;overflow:hidden;background:#e5e5ea;}
+.szc-ph .ph-img img{display:block;width:100%;height:100%;object-fit:cover;}
+.szc-ph .ph-img.k-ph i{font-size:72px;color:#fff;}
+.szc-ph .ph-cap{margin:12px 14px 0;padding:12px 14px;border-radius:14px;background:#f2f2f7;}
+.szc-ph .ph-cap-h{font-size:12px;color:var(--c-sub);margin-bottom:4px;}
+.szc-ph .ph-txt{line-height:1.7;}
+.szc-ph .ph-txt p+p{margin-top:4px;}
+.szc-ph .ph-note{margin-top:8px;font-size:12.5px;color:var(--c-sub);}
+.szc-ph .ph-meta{margin-top:8px;font-size:11.5px;color:var(--c-sub);}
+.szc-ph .ph-bar{display:flex;justify-content:space-between;padding:14px 26px 8px;margin-top:12px;border-top:.5px solid rgba(60,60,67,.18);color:var(--c-ac);}
+.szc-ph .ph-bar svg{width:24px;height:24px;display:block;}
+`;
+
 MORE.news = K => {
     const { ex, note, ch, nm, d } = K;
     const lines = plines(ex.text);
@@ -2751,7 +2789,7 @@ const ICON_GRID = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ICON_LIST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1" fill="currentColor"/><circle cx="4.8" cy="12" r="1" fill="currentColor"/><circle cx="4.8" cy="17.5" r="1" fill="currentColor"/></svg>';
 const ICON_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
 function folderIcon() { return `<span class="sz-fd-ic">${FOLDER_SVG}</span>`; }
-const SHELF_STYLES = { ios: 'iOS 文件夹', wood: '实木书架', archive: '档案盒', record: '唱片架', polaroid: '拍立得墙', campus: '校园卡片' };
+const SHELF_STYLES = { ios: 'iOS 文件夹', album: 'iOS 相册', wood: '实木书架', archive: '档案盒', record: '唱片架', polaroid: '拍立得墙', campus: '校园卡片' };
 const SPINE_COLORS = ['#c9d6c3', '#d8c9b4', '#b9c9d6', '#d6c2c2', '#cfc6dc', '#e2d6b0', '#bfd3cf', '#d3cbbf'];
 function nameHash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; }
 const ICON_BOOKS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v14.5M9 8h4M9 19.5V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v12.5M14.5 7.8l3-.8a1 1 0 0 1 1.2.7l2.8 11"/><path d="M3 20h18"/></svg>';
@@ -2792,7 +2830,8 @@ function renderShelf(box) {
             return `<button class="sz-fd sz-wd" data-folder="${key}" style="--c:${c};--h:${h}"><i class="sz-wd-band"></i><b class="sz-fd-name">${nm}</b><small>${cnt}</small><i class="sz-wd-band b"></i></button>`;
         }
         if (st === 'archive') return `<button class="sz-fd sz-ar" data-folder="${key}"><span class="sz-ar-tab"><b class="sz-fd-name">${nm}</b></span><span class="sz-ar-body"><i class="sz-ar-str"></i><span class="sz-ar-meta"><em>${cnt}</em><small>${day}</small></span></span></button>`;
-        if (st === 'record') return `<button class="sz-fd sz-rc" data-folder="${key}"><span class="sz-rc-art"><i class="sz-rc-disc"></i>${styleFace(F, kind, 'sz-rc-cover')}</span><span class="sz-rc-txt"><b class="sz-fd-name">${nm}</b><small>${cnt}${day ? ' · ' + day : ''}</small></span></button>`;
+        if (st === 'record') return `<button class="sz-fd sz-rc" data-folder="${key}"><span class="sz-rc-disc">${styleFace(F, kind, 'sz-rc-lab')}<i class="sz-rc-hole"></i></span><span class="sz-rc-txt"><b class="sz-fd-name">${nm}</b><small>${cnt}</small></span></button>`;
+        if (st === 'album') return `<button class="sz-fd sz-ab" data-folder="${key}">${styleFace(F, kind, 'sz-ab-cover')}<b class="sz-fd-name">${nm}</b><small>${f.hit ? f.hit : f.n}</small></button>`;
         if (st === 'polaroid') return `<button class="sz-fd sz-pl" data-folder="${key}" style="--r:${tilt * 2}deg"><i class="sz-pl-pin"></i>${styleFace(F, kind, 'sz-pl-photo')}<b class="sz-fd-name">${nm}</b><small>${cnt}</small></button>`;
         if (st === 'campus') {
             const fav = (f.list || []).filter(x => x.fav).length;
@@ -2803,6 +2842,7 @@ function renderShelf(box) {
     let html;
     if (st === 'polaroid') { const per = grid ? 3 : 2, rows = []; for (let i = 0; i < items.length; i += per) rows.push(`<div class="sz-pl-row">${items.slice(i, i + per).map((x, j) => cell(x, i + j)).join('')}</div>`); html = rows.join(''); }
     else html = items.map(cell).join('');
+    if (st === 'album') html = `<div class="sz-ab-big">相簿</div><div class="sz-ab-sec"><b>我的相簿</b><small>${items.length}</small></div><div class="sz-ab-grid">${html}</div>`;
     box.innerHTML = `<div class="sz-sv sz-sv-${st}${grid ? '' : ' list'}">${html}</div>`;
 }
 function renderStyleMenu() {
