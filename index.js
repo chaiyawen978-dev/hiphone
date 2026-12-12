@@ -2,20 +2,16 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
-    '章节可以自定义了：每条摘录都能改章节名或不显示，设置里还能改默认格式（如「第{n}话」）或整体关闭',
-    '网易云模板改成「评论区」：这句话变成角色的一条热评（头像、昵称、点赞、时间），下面是网友回复',
-    '选中文字浮出的「摘录」按钮去掉了前面的引号图标',
-    '生成的评论、导出的图片都会自动存进这条书摘：详情页「已生成图片」可再看、再保存、删除',
-    '导出图片前先选模板，默认用你上次选的；生成评论不会再偷偷把模板换成海棠',
-    '「自定义」模板升级：背景图、字号、字色、对齐、引号、角色名 / 头像 / 日期 / 章节 / 出处 / 评论显示都能调',
-    '豆包模板重做：顶部是角色头像和名字，气泡和字号像豆包 App；小红书改成角色发的笔记（头像、关注、正文、点赞收藏评论）',
-    '备忘录改成正常字号，标题默认不显示（可选用首行或自己写）',
-    '修复字幕模板背景重复、长文溢出；修复信纸横线和文字错位、白底块和多余竖线',
+    '新增 19 个图片模板：AO3 作品页、LOFTER、番茄/起点段评、Kindle 标注、微信聊天、iMessage、微博热搜、豆瓣小组、知乎回答、QQ 空间说说、拍立得、票根、书签、明信片、便利贴墙、小票、黑胶唱片封套、报纸剪报、歌单封面',
+    '新增 7 种评论口吻：AO3（中英混评 + 角色本人自评）、Lofter、段评、微博、豆瓣、知乎、QQ空间，生成后照旧存进这条书摘',
+    'AO3「角色自评」：角色用自己的口吻评论自己说的这句话，显示在评论区最上面',
+    '有角色头像 / 名字 / 日期的模板都用这条摘录的真实数据；长文自动缩小字号或延长卡片',
+    '选模板弹窗里的模板网格可以上下滑动，预览不再被挤到下面',
 ];
 const DB_NAME = 'st_shuzhai';
 const STORE = 'excerpts';
@@ -139,7 +135,7 @@ async function loadAll() { CACHE = await DB.all(); return CACHE; }
 async function saveEx(x) { await DB.put(x); if (CACHE) { const i = CACHE.findIndex(y => y.id === x.id); if (i >= 0) CACHE[i] = x; else CACHE.push(x); } renderPanel(); }
 
 /* ---------------- 模板 / 评论口吻 ---------------- */
-const VOICES = { haitang: '海棠', jj: '晋江', x: '推特', wyy: '网易云', pyq: '朋友圈', xhs: '小红书', wxds: '微信读书', dm: '弹幕', doubao: '豆包' };
+const VOICES = { haitang: '海棠', jj: '晋江', x: '推特', wyy: '网易云', pyq: '朋友圈', xhs: '小红书', wxds: '微信读书', dm: '弹幕', doubao: '豆包', ao3: 'AO3', lofter: 'Lofter', dp: '段评', weibo: '微博', douban: '豆瓣', zhihu: '知乎', qzone: 'QQ空间' };
 const TPLS = [
     { id: 'haitang', name: '海棠评论区', short: '海棠', voice: 'haitang', sw: ['#fbf4f6', '#d7a3b4'] },
     { id: 'jjwxc', name: '晋江文学城', short: '晋江', voice: 'jj', sw: ['#f3f9ef', '#5aa83c'] },
@@ -153,6 +149,25 @@ const TPLS = [
     { id: 'movie', name: '电影字幕截图', short: '字幕', voice: 'dm', sw: ['#0b0b0d', '#e8b25a'] },
     { id: 'letter', name: '手写信纸', short: '信纸', voice: null, sw: ['#fdfaf2', '#9fb4d3'] },
     { id: 'doubao', name: '豆包 AI 对话', short: '豆包', voice: 'doubao', sw: ['#f4f5f9', '#4e7cf6'] },
+    { id: 'ao3', name: 'AO3 作品页', short: 'AO3', voice: 'ao3', sw: ['#ffffff', '#990000'] },
+    { id: 'lofter', name: 'LOFTER 文章', short: 'Lofter', voice: 'lofter', sw: ['#ffffff', '#2fb59c'] },
+    { id: 'duanping', name: '番茄 / 起点段评', short: '段评', voice: 'dp', sw: ['#faf7f0', '#fa6725'] },
+    { id: 'kindle', name: 'Kindle 标注', short: 'Kindle', voice: null, sw: ['#f2f1ec', '#f2c94c'] },
+    { id: 'wechat', name: '微信聊天', short: '微信', voice: null, sw: ['#ededed', '#95ec69'] },
+    { id: 'imsg', name: 'iMessage 短信', short: 'iMessage', voice: null, sw: ['#ffffff', '#0a84ff'] },
+    { id: 'weibo', name: '微博热搜', short: '微博', voice: 'weibo', sw: ['#ffffff', '#ff8200'] },
+    { id: 'douban', name: '豆瓣小组', short: '豆瓣', voice: 'douban', sw: ['#ffffff', '#2e963d'] },
+    { id: 'zhihu', name: '知乎回答', short: '知乎', voice: 'zhihu', sw: ['#ffffff', '#1772f6'] },
+    { id: 'qzone', name: 'QQ 空间说说', short: 'QQ空间', voice: 'qzone', sw: ['#ffffff', '#12b7f5'] },
+    { id: 'polaroid', name: '拍立得', short: '拍立得', voice: null, sw: ['#ffffff', '#c9b79c'] },
+    { id: 'ticket', name: '票根', short: '票根', voice: null, sw: ['#fffaf0', '#d8584a'] },
+    { id: 'bookmark', name: '书签', short: '书签', voice: null, sw: ['#fbf8f2', '#8fa98a'] },
+    { id: 'postcard', name: '明信片', short: '明信片', voice: null, sw: ['#fdfaf3', '#c0504d'] },
+    { id: 'sticky', name: '便利贴墙', short: '便利贴', voice: null, sw: ['#fff6b8', '#9ccfa8'] },
+    { id: 'receipt', name: '小票打印纸', short: '小票', voice: null, sw: ['#ffffff', '#555555'] },
+    { id: 'vinyl', name: '黑胶唱片封套', short: '黑胶', voice: null, sw: ['#f3efe8', '#1f1f1f'] },
+    { id: 'news', name: '报纸剪报', short: '剪报', voice: null, sw: ['#f3eee2', '#2b2b2b'] },
+    { id: 'playlist', name: '歌单封面', short: '歌单', voice: null, sw: ['#ffffff', '#e0646c'] },
     { id: 'custom', name: '自定义', short: '自定义', voice: undefined, sw: ['#ffffff', '#7c8db5'] },
 ];
 const tplOf = id => {
@@ -177,6 +192,25 @@ const TPL_COLORS = {
     movie: { bg: '#1c2b3a', paper: '#0b0b0d', text: '#ffffff', accent: '#e8b25a', sub: '#8a8a8a' },
     letter: { bg: '#e8e2d6', paper: '#fdfaf2', text: '#2b3a55', accent: '#c7d3e6', sub: '#8a8478' },
     doubao: { bg: '#f3f5f8', paper: '#ffffff', text: '#1f2329', accent: '#3d7bfd', sub: '#8f959e' },
+    ao3: { bg: '#ffffff', paper: '#ffffff', text: '#2a2a2a', accent: '#990000', sub: '#7a7a7a', cm: '#f7f7f7' },
+    lofter: { bg: '#f5f6f7', paper: '#ffffff', text: '#333333', accent: '#2fb59c', sub: '#999999', cm: '#ffffff' },
+    duanping: { bg: '#ffffff', paper: '#faf7f0', text: '#2f2a24', accent: '#fa6725', sub: '#9d958a', cm: '#ffffff' },
+    kindle: { paper: '#f4f3ef', text: '#1e1e1e', accent: '#f6d860', sub: '#8a8a86' },
+    wechat: { bg: '#ededed', paper: '#ffffff', text: '#191919', accent: '#95ec69', sub: '#a3a3a3' },
+    imsg: { paper: '#ffffff', text: '#000000', accent: '#0a84ff', sub: '#8e8e93', cm: '#e9e9eb' },
+    weibo: { bg: '#f2f2f2', paper: '#ffffff', text: '#333333', accent: '#ff8200', sub: '#939393', cm: '#ffffff', link: '#eb7350' },
+    douban: { bg: '#ffffff', paper: '#ffffff', text: '#111111', accent: '#2e963d', sub: '#999999', cm: '#ffffff', link: '#37a' },
+    zhihu: { bg: '#f6f6f6', paper: '#ffffff', text: '#121212', accent: '#1772f6', sub: '#8590a6', cm: '#ffffff' },
+    qzone: { bg: '#f5f6f8', paper: '#ffffff', text: '#222222', accent: '#12b7f5', sub: '#999999', cm: '#f6f7f9', link: '#2b6ba8' },
+    polaroid: { bg: '#efece6', paper: '#ffffff', text: '#3a3530', accent: '#d8cbb3', sub: '#9b938a' },
+    ticket: { bg: '#f1ede4', paper: '#fffaf0', text: '#2d2a26', accent: '#d8584a', sub: '#9a9287' },
+    bookmark: { bg: '#eeebe4', paper: '#fbf8f2', text: '#34362f', accent: '#8fa98a', sub: '#9a9a8e' },
+    postcard: { bg: '#ebe6dc', paper: '#fdfaf3', text: '#2f3a4f', accent: '#c0504d', sub: '#8f877a' },
+    sticky: { bg: '#f6f5f2', paper: '#fff6b8', text: '#3b372e', accent: '#9ccfa8', sub: '#9a958a' },
+    receipt: { bg: '#ecebe8', paper: '#ffffff', text: '#2b2b2b', accent: '#555555', sub: '#8c8c8c' },
+    vinyl: { bg: '#f3efe8', paper: '#ffffff', text: '#1f1f1f', accent: '#c4553c', sub: '#8d877e' },
+    news: { bg: '#e9e6df', paper: '#f4efe2', text: '#1f1d1a', accent: '#2b2b2b', sub: '#77715f' },
+    playlist: { bg: '#ffffff', paper: '#ffffff', text: '#333333', accent: '#e0646c', sub: '#999999' },
     custom: { bg: '#eef0f4', paper: '#ffffff', text: '#22252b', accent: '#7c8db5', sub: '#959aa4', cm: '#f7f8fa' },
 };
 const PALETTES = [
@@ -632,6 +666,31 @@ const VOICE_PROMPT = {
     doubao: `平台：豆包（字节跳动的 AI 助手 App）里的角色智能体对话。用户在豆包里和智能体「{CHAR}」聊天，上面这句话是「{CHAR}」在对话里回复用户的一条消息。
 请补全这段对话：comments 第 1 条是用户在这句话之前发给「{CHAR}」的那条消息（nick 写“用户”，text 是 6-40 字、口语化、和这句话自然衔接，likes 0，replies 空数组）；之后 3 条是豆包在回复下方给出的“猜你想问”追问建议，以用户口吻写（nick 写“追问”，text 是 6-18 字，如“然后呢？”“你为什么这么说”“抱抱你”，replies 空数组）。总共只要 4 条，忽略下面关于条数和楼中楼的要求。`
 };
+Object.assign(VOICE_PROMPT, {
+    ao3: `平台：AO3（Archive of Our Own）同人作品页下方的 Comments。这句话出自一篇以「{CHAR}」为主角的同人文（{CH}）。
+风格：AO3 读者评论，中英混评（大约一半英文）。英文像 "I'm SCREAMING", "THIS LINE.", "the way he said that…", "kudos isn't enough", "I need to lie down", "came back to reread this chapter"; 中文像“太太我哭了”“这句话杀我”“反复读了五遍”。nick 像 AO3 用户名：英文小写加下划线 / 数字，如 moonlit_archive、fluffaddict92、ravens_dont_sleep，也可以是中文 id。
+特别要求：另外输出字段 "self"：「{CHAR}」本人用自己的口吻、第一人称评论自己说的这句话（像作者在评论区回复那样，30-90 字，符合角色性格：可以嘴硬、害羞、坦白、解释当时在想什么）。`,
+    lofter: `平台：LOFTER（网易乐乎）同人文章页，这句话出自一篇以「{CHAR}」为主角的同人文，下面是读者评论。
+风格：Lofter 评论区：“太太产粮辛苦了”“红心蓝手送上”“呜呜呜好好嗑”“请问还有后续吗”“已推荐”“这句我要抄在本子上”“太太文笔好绝”，偶尔一条认真长评。
+昵称像 Lofter id：如 不吃糖的糖、今天的粮够了吗、山有木兮、嗑学家本家、阿鹿的小号。`,
+    dp: `平台：番茄小说 / 起点读书的「段评」（读者在这段文字旁边发的段落评论）。
+风格：段评短而密：“名场面打卡”“这段看了三遍”“作者懂我”“哈哈哈哈哈”“前排”“谁懂这句的含金量”“{CHAR}你真的……”“标记一下”，偶尔一条分析长评。
+昵称像书友：如 书友20230815、夜读的猫、催更专业户、起点老白、番茄读者_7721。`,
+    weibo: `平台：新浪微博。这句话是「{CHAR}」本人（V 认证账号）发的一条微博，上了热搜，下面是网友评论。
+风格：微博评论区：“本人发的？？”“热搜见”“这是能说的吗”“前排”“已转”“好家伙”“哈哈哈哈哈”，热评常带梗。
+昵称像微博用户：如 吃瓜第一线、今天也想退网、一只小号、momo不睡觉、山海不可平。
+另外给出热搜词条 hot（6-16 字，不带 # 号，像“{CHAR}深夜发文”“{CHAR}这句话”）。`,
+    douban: `平台：豆瓣小组。用户「{CHAR}」在小组发帖，正文就是这句话，下面是组员回应。
+风格：豆瓣小组回应：“lz……”“马”“dd”“抱抱lz”“说点我的”“楼上+1”，理性分析与吃瓜混合。
+昵称像豆友：如 冷静的小狗、今天不emo、一颗土豆、lemon、北方有雪。
+另外给帖子起一个标题 title（20 字以内，像“姐妹们，有人对我说了这样一句话……”），以及小组名 group（像“文字收集癖”“心动瞬间研究所”）。`,
+    zhihu: `平台：知乎。有人提问，「{CHAR}」写了一篇回答，回答正文就是这句话，下面是评论。
+风格：知乎评论：“看完沉默了”“这回答怎么这么少赞”“马了”“答主后来呢”“说得好，但……”，偏理性又带梗。
+昵称像知乎用户：如 匿名用户、一只考拉、深海里的鱼、哲学系退学、知乎用户 xY3k。
+另外给出问题标题 title（30 字以内，像“有哪些让你一瞬间心动的话？”“如何回应一个人说……”）。`,
+    qzone: `平台：QQ 空间说说。这句话是「{CHAR}」发的一条说说，下面是 QQ 好友评论，带点青春学生感：“？？？”“沙发”“发生啥了”“抱抱”“懂了”“踩踩”“晚安”。
+昵称像 QQ 昵称：如 ゛浅笑ぃ、柠檬不萌、小林子、Momo°、奶茶续命中、风吹过的夏天。`,
+});
 const INTENSITY = { calm: '整体比较克制温和，少用感叹号和尖叫，偏真诚细腻。', normal: '激动和平静的评论混合，像真实评论区。', wild: '整体非常上头：大量尖叫、刷屏式感叹、发疯文学、表情密集，但仍要有一条认真长评。' };
 function chapterNo(ex) { return Number.isFinite(ex.mesId) ? Math.floor(ex.mesId / 2) + 1 : 1; }
 // 章节文字：单条自定义 > 不显示 > 设置里的默认格式（{n}=按楼层自动编号，{floor}=消息楼层号）；返回 '' 表示不显示
@@ -649,7 +708,10 @@ function buildPrompt(ex, voice) {
     const authorLine = voice === 'x' ? '回复里可以有 1 条是帖主（角色本人）回复，author=true。'
         : voice === 'pyq' ? `replies 里可以有 1-2 条是「${ex.charName}」本人回复好友，author=true。`
         : voice === 'xhs' ? 'replies 里可以有 0-1 条是笔记作者回复，author=true。'
-        : ['wyy', 'wxds', 'dm', 'doubao'].includes(voice) ? '不要出现作者回复（author 都是 false）。'
+        : ['weibo', 'qzone'].includes(voice) ? `replies 里可以有 1-2 条是「${ex.charName}」本人回复，author=true。`
+        : voice === 'douban' ? `replies 里可以有 1 条是楼主「${ex.charName}」回复，author=true。`
+        : voice === 'zhihu' ? `replies 里可以有 1 条是答主「${ex.charName}」回复，author=true。`
+        : ['wyy', 'wxds', 'dm', 'doubao', 'ao3', 'dp'].includes(voice) ? '不要出现作者回复（author 都是 false）。'
         : (s.authorReply ? '可以有 0-1 条“作者回复”（作者本人，语气温柔调皮，如“谢谢宝贝～”“下章更甜（不是）”），放在某条评论的 replies 里，author=true。' : '不要出现作者回复。');
     const system = '你是中文网文/社交平台评论区模拟器。你只输出 JSON，不输出任何解释、前言或代码块标记。所有评论用简体中文（推特可夹英文）。';
     const chL = chapLabel(ex) || '本章';
@@ -662,7 +724,7 @@ ${VOICE_PROMPT[voice].replace(/\{CH\}/g, chL).replace(/\{CHAR\}/g, ex.charName)}
 要求：共 ${voice === 'dm' ? Math.max(n, 10) : n} 条顶层评论，内容要紧扣这句话和角色「${ex.charName}」，不要重复；${voice === 'dm' ? '' : '其中 2-3 条带 1-3 条 replies（楼中楼）。'}${authorLine}
 likes 为整数，热评高、普通评论低，差距自然。
 只输出 JSON，格式：
-{${voice === 'x' ? '"charHandle":"角色handle",' : ''}${voice === 'xhs' ? '"title":"笔记标题","topics":["话题1","话题2","话题3"],' : ''}"comments":[{"nick":"昵称",${voice === 'x' ? '"handle":"英文handle",' : ''}"text":"评论内容",${voice === 'jj' ? '"tag":"分评 或 ' + chL + '",' : ''}"likes":12,"author":false,"replies":[{"nick":"昵称",${voice === 'x' ? '"handle":"handle",' : ''}"text":"回复内容","author":false}]}]}`;
+{${voice === 'x' ? '"charHandle":"角色handle",' : ''}${voice === 'xhs' ? '"title":"笔记标题","topics":["话题1","话题2","话题3"],' : ''}${voice === 'ao3' ? '"self":"角色本人的自评",' : ''}${voice === 'weibo' ? '"hot":"热搜词条",' : ''}${voice === 'douban' ? '"title":"帖子标题","group":"小组名",' : ''}${voice === 'zhihu' ? '"title":"问题标题",' : ''}"comments":[{"nick":"昵称",${voice === 'x' ? '"handle":"英文handle",' : ''}"text":"评论内容",${voice === 'jj' ? '"tag":"分评 或 ' + chL + '",' : ''}"likes":12,"author":false,"replies":[{"nick":"昵称",${voice === 'x' ? '"handle":"handle",' : ''}"text":"回复内容","author":false}]}]}`;
     return { system, user };
 }
 function looseJson(t) {
@@ -685,20 +747,20 @@ function normComment(c, i) {
     return {
         nick: String(c.nick ?? c.name ?? c.nickname ?? ('读者' + (i + 1))).trim().slice(0, 24), handle: String(c.handle ?? '').replace(/^@/, '').trim().slice(0, 24),
         text: text.slice(0, 900), likes: Math.max(0, Math.round(Number(c.likes ?? c.like ?? 0) || 0)), author: !!(c.author || c.isAuthor),
-        tag: String(c.tag ?? '').trim().slice(0, 12),
+        tag: String(c.tag ?? '').trim().slice(0, 12), self: !!c.self,
         replies: (Array.isArray(c.replies) ? c.replies : []).map((r, k) => normComment({ ...r, replies: [] }, k)).filter(Boolean).slice(0, 5),
     };
 }
 function parseComments(raw) {
     const j = looseJson(raw);
-    let arr = null, handle = '', title = '', topics = [];
-    if (Array.isArray(j)) arr = j; else if (j && typeof j === 'object') { arr = j.comments || j.data || j.list; handle = j.charHandle || j.handle || ''; title = String(j.title || '').trim().slice(0, 30); topics = (Array.isArray(j.topics) ? j.topics : []).map(x => String(x).replace(/^#/, '').trim().slice(0, 14)).filter(Boolean).slice(0, 6); }
+    let arr = null, handle = '', title = '', topics = [], self = '', hot = '', group = '';
+    if (Array.isArray(j)) arr = j; else if (j && typeof j === 'object') { arr = j.comments || j.data || j.list; handle = j.charHandle || j.handle || ''; title = String(j.title || '').trim().slice(0, 40); self = String(j.self || j.selfComment || '').trim().slice(0, 600); hot = String(j.hot || '').replace(/#/g, '').trim().slice(0, 24); group = String(j.group || '').trim().slice(0, 20); topics = (Array.isArray(j.topics) ? j.topics : []).map(x => String(x).replace(/^#/, '').trim().slice(0, 14)).filter(Boolean).slice(0, 6); }
     let list = Array.isArray(arr) ? arr.map(normComment).filter(Boolean) : [];
     if (!list.length) {
         // 兜底：一行一条「昵称：内容」
         list = String(raw).split('\n').map(l => l.replace(/^\s*[-*\d.、]+\s*/, '').match(/^(.{1,16}?)[：:]\s*(.{2,})$/)).filter(Boolean).map((m, i) => normComment({ nick: m[1], text: m[2] }, i)).filter(Boolean);
     }
-    return { list, charHandle: String(handle).replace(/^@/, '').trim(), title, topics };
+    return { list, charHandle: String(handle).replace(/^@/, '').trim(), title, topics, self, hot, group };
 }
 const BUSY = new Map(); // ex.id+voice -> status text
 async function generateComments(ex, voice, onStatus) {
@@ -707,11 +769,12 @@ async function generateComments(ex, voice, onStatus) {
     try {
         const { system, user } = buildPrompt(ex, voice);
         const raw = await llm(system, user, t => { BUSY.set(key, t); onStatus?.(); });
-        const { list, charHandle, title, topics } = parseComments(raw);
+        const { list, charHandle, title, topics, self, hot, group } = parseComments(raw);
         if (!list.length) throw new Error('没解析出评论，点「重新生成」再试一次');
+        if (voice === 'ao3' && self && !list.some(c => c.self)) list.unshift({ nick: ex.charName, handle: '', text: self, likes: 0, author: true, tag: '角色自评', self: true, replies: [] });
         const fresh = CACHE.find(x => x.id === ex.id) || ex;
         fresh.comments = fresh.comments || {};
-        fresh.comments[voice] = { list, at: Date.now(), charHandle, title, topics };
+        fresh.comments[voice] = { list, at: Date.now(), charHandle, title, topics, self, hot, group };
         await saveEx(fresh);
         toast(`已生成 ${list.length} 条${VOICES[voice]}评论，已存进书摘`, 'success');
     } catch (e) {
@@ -787,7 +850,7 @@ function fullAvatarUrl(ex) {
 function bigAvatar(ex) { return ex.charPhoto || fullAvatarUrl(ex) || ex.charAvatar || ''; }
 const REGIONS = ['江苏', '上海', '浙江', '广东', '北京', '四川', '湖北', '福建', '山东', '重庆'];
 const FRIENDS = ['阿柚', 'Momo', '小林', '周周', '橘子汽水', 'Ray', '芒果布丁', '陈同学'];
-function authorTag(voice) { return ['x', 'pyq', 'xhs'].includes(voice) ? '本人' : '作者'; }
+function authorTag(voice) { return ['x', 'pyq', 'xhs', 'weibo', 'qzone', 'ao3'].includes(voice) ? '本人' : voice === 'douban' ? '楼主' : '作者'; }
 function renderCard(ex, tplId, opt = {}) {
     const avS = ex.charAvatar || fullAvatarUrl(ex); // 旧摘录没存头像时用角色原图
     const s = S(); const t = tplOf(tplId); const r = rng(ex.id + t.id);
@@ -1032,12 +1095,14 @@ ${sugg.length ? `<div class="db-sg">${sugg.map(x => `<span>${esc(x.text)}<i>→<
 </div>
 <div class="db-in"><span class="db-in-c">${SVG.nCam}</span><span class="db-in-t">发消息...</span><span class="db-in-v">${SVG.mic}</span><span class="db-in-p">${SVG.plus}</span></div>
 </div>`;
+    } else if (MORE[t.id]) {
+        body = MORE[t.id]({ ex, t, r, s, note, book, ch, chE, cdata, cms, has, nAll, d, avS, photo: bigAvatar(ex), nm: ex.charName, un: userName() });
     } else { // custom
         const o = custOpt(); const vc = t.voice; const showCm = has && o.comments;
         const head = o.avatar || o.name || o.date;
         const cm = cms.map(c => {
-            const nm = c.author && ['x', 'pyq', 'xhs'].includes(vc) ? ex.charName : c.nick;
-            return `<div class="cu-c">${o.avatar ? cAv(nm, c.author ? avS : '', 'cu-cav') : ''}<div class="cu-cb"><div class="cu-cn"><b>${esc(nm)}</b>${c.author ? `<em>${authorTag(vc)}</em>` : ''}${c.likes ? `<small>♡ ${kNum(c.likes)}</small>` : ''}</div><div class="cu-ct">${esc(c.text)}</div>${c.replies.length ? `<div class="cu-rs">${c.replies.map(x => `<p><b>${esc(x.author && ['x', 'pyq', 'xhs'].includes(vc) ? ex.charName : x.nick)}</b>${x.author ? `<em>${authorTag(vc)}</em>` : ''}：${esc(x.text)}</p>`).join('')}</div>` : ''}</div></div>`;
+            const nm = c.author && ['x', 'pyq', 'xhs', 'weibo', 'qzone', 'douban', 'zhihu', 'ao3'].includes(vc) ? ex.charName : c.nick;
+            return `<div class="cu-c">${o.avatar ? cAv(nm, c.author ? avS : '', 'cu-cav') : ''}<div class="cu-cb"><div class="cu-cn"><b>${esc(nm)}</b>${c.author ? `<em>${authorTag(vc)}</em>` : ''}${c.likes ? `<small>♡ ${kNum(c.likes)}</small>` : ''}</div><div class="cu-ct">${esc(c.text)}</div>${c.replies.length ? `<div class="cu-rs">${c.replies.map(x => `<p><b>${esc(x.author && ['x', 'pyq', 'xhs', 'weibo', 'qzone', 'douban', 'zhihu', 'ao3'].includes(vc) ? ex.charName : x.nick)}</b>${x.author ? `<em>${authorTag(vc)}</em>` : ''}：${esc(x.text)}</p>`).join('')}</div>` : ''}</div></div>`;
         }).join('');
         const srcBits = [o.src ? `《${esc(book)}》` : '', o.chapter ? chE : ''].filter(Boolean).join(' ');
         body = `<div class="szc szc-cu${o.align === 'center' ? ' cu-center' : ''}${CUST_BG && o.bgImg !== false ? ' cu-hasbg' : ''}">
@@ -1053,6 +1118,933 @@ ${showCm ? `<div class="cu-cms"><div class="cu-cmh">评论 · ${nAll}</div>${cm}
     }
     return body;
 }
+
+/* ---------------- 1.2.0 新模板 ---------------- */
+const MORE = {};
+let CSS_MORE = '';
+const F_HAND = '"LXGW WenKai","LXGW WenKai Screen","霞鹜文楷","Kaiti SC","STKaiti","KaiTi","楷体","BiauKai","Xingkai SC","Ma Shan Zheng","Noto Serif SC",cursive,serif';
+const F_SERIF = '"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun","Noto Serif CJK SC",Georgia,serif';
+const F_MONO = '"SF Mono",Menlo,Consolas,"Courier New","Noto Sans Mono CJK SC","Noto Sans Mono",monospace';
+// 长文自动缩字：start 字以内用 base，之后每 per 字小 1px，最小 min
+function fz(text, base, min, start, per) { const L = Array.from(String(text || '')).length; return +Math.max(min, Math.min(base, base - Math.max(0, L - start) / per)).toFixed(1); }
+function plines(t) { return String(t).split(/\n+/).map(x => x.trim()).filter(Boolean); }
+// 拆成若干句，每块不超过 max 字
+function chunks(text, max) {
+    const ends = /(?<=[。！？!?；;\n][”」』"']?)(?![”」』"'])/, commas = /(?<=[，,、：:][”」』"']?)(?![”」』"'])/;
+    const out = []; let cur = '';
+    const add = p => { if (cur && Array.from(cur + p).length > max) { out.push(cur); cur = ''; } cur += p; };
+    for (const sent of String(text).replace(/[ \t]+/g, ' ').split(ends).map(x => x.trim()).filter(Boolean)) {
+        if (Array.from(sent).length <= max) { add(sent); continue; }
+        for (let p of sent.split(commas).filter(Boolean)) {
+            while (Array.from(p).length > max * 1.4) { const a = Array.from(p); add(a.slice(0, max).join('')); p = a.slice(max).join(''); }
+            add(p);
+        }
+    }
+    if (cur) out.push(cur);
+    const o2 = out.map(x => x.replace(/[，,、：:]+$/, '')).filter(Boolean);
+    return o2.length ? o2 : [String(text)];
+}
+function cmWhen(ex, r, st) { st.m = (st.m || 0) + 2 + r() * 90; return ex.saidAt + st.m * 60e3; }
+MORE.ao3 = K => {
+    const { ex, r, note, book, ch, cdata, cms, nAll, avS, nm, un } = K;
+    const self = cms.find(c => c.self) || (cdata?.self ? { text: cdata.self, self: true } : null);
+    const rest = cms.filter(c => !c.self);
+    const words = Array.from(String(ex.text).replace(/\s/g, '')).length;
+    const kudos = Math.round(260 + r() * 2600), hits = Math.round(kudos * (9 + r() * 8)), bms = Math.round(kudos * (.12 + r() * .2));
+    const cn = chapterNo(ex); const day = fmt(ex.saidAt, 'full').slice(0, 10);
+    const tg = a => a.map(x => `<span class="a3-tg">${esc(x)}</span>`).join('');
+    const tags = [...(ex.tags || []), 'Fluff and Angst', 'Slow Burn', 'Mutual Pining', 'Hurt/Comfort'].slice(0, 6);
+    const st = {};
+    const cm = (c, sub) => {
+        const isC = c.author || c.self; const who = isC ? nm : c.nick;
+        return `<div class="a3-c${sub ? ' sub' : ''}${c.self ? ' self' : ''}"><div class="a3-ch">${cAv(who, isC ? avS : '', 'a3-cav')}<div><b>${esc(who)}</b>${c.self ? '<em>角色自评</em>' : c.author ? '<em>Character</em>' : ''}<small>on Chapter ${cn} · ${fmt(cmWhen(ex, r, st), 'full').slice(0, 16)}</small></div></div><div class="a3-ct">${esc(c.text)}</div><div class="a3-cf">Reply · Thread${c.self ? '' : ' · Parent Thread'}</div></div>`;
+    };
+    const cmHtml = (self ? cm(self, false) : '') + rest.map(c => cm(c, false) + c.replies.map(x => cm(x, true)).join('')).join('');
+    const kn = [...new Set(rest.map(c => c.nick))].slice(0, 4);
+    return `<div class="szc szc-a3">
+<div class="a3-top"><b class="a3-logo">Archive of Our Own</b><small>beta</small></div>
+<div class="a3-nav">Works · ${esc(book)}</div>
+<div class="a3-meta">
+<div class="a3-row"><b>Rating:</b>${tg(['Teen And Up Audiences'])}</div>
+<div class="a3-row"><b>Archive Warning:</b>${tg(['No Archive Warnings Apply'])}</div>
+<div class="a3-row"><b>Fandom:</b>${tg([book])}</div>
+<div class="a3-row"><b>Relationship:</b>${tg([`${nm}/${ex.isUser ? charNameFallback() : un}`])}</div>
+<div class="a3-row"><b>Characters:</b>${tg([nm, ex.isUser ? charNameFallback() : un])}</div>
+<div class="a3-row"><b>Additional Tags:</b>${tg(tags)}</div>
+<div class="a3-row"><b>Language:</b><span>中文-普通话 國語</span></div>
+<div class="a3-stats"><span>Published: <i>${day}</i></span><span>Words: <i>${words.toLocaleString('en-US')}</i></span><span>Chapters: <i>${cn}/?</i></span><span>Comments: <i>${nAll}</i></span><span>Kudos: <i>${kudos.toLocaleString('en-US')}</i></span><span>Bookmarks: <i>${bms}</i></span><span>Hits: <i>${hits.toLocaleString('en-US')}</i></span></div>
+</div>
+<div class="a3-work">
+<div class="a3-title">${esc(book)}</div>
+<div class="a3-by">${esc(nm)}</div>
+<div class="a3-chap">Chapter ${cn}${ch ? `: ${esc(ch)}` : ''}</div>
+${note ? `<div class="a3-notes"><b>Notes:</b>${esc(note)}</div>` : ''}
+<div class="a3-text k-text">${paras(ex.text)}</div>
+</div>
+<div class="a3-kudos">${SVG.heart}<span>${kn.map(esc).join(', ')}${kn.length ? ' and ' : ''}${(kudos - kn.length).toLocaleString('en-US')} more users left kudos on this work!</span></div>
+${cmHtml ? `<div class="a3-cms"><div class="a3-cmh">Comments (${nAll})</div>${cmHtml}</div>` : ''}
+</div>`;
+};
+CSS_MORE += `
+.szc-a3{background:var(--c-pa);font-size:14px;}
+.szc-a3 .a3-top{display:flex;align-items:baseline;gap:6px;padding:12px 16px;background:var(--c-ac);color:#fff;}
+.szc-a3 .a3-logo{font-family:Georgia,"Times New Roman",serif;font-size:19px;font-weight:400;letter-spacing:.3px;color:#fff;}
+.szc-a3 .a3-top small{font-size:10px;color:#fff;opacity:.8;}
+.szc-a3 .a3-nav{padding:6px 16px;font-size:12px;color:var(--c-sub);border-bottom:1px solid var(--c-line);}
+.szc-a3 .a3-meta{margin:12px 14px;padding:10px 12px;border:1px solid var(--c-line2);border-radius:4px;font-size:12px;line-height:1.5;}
+.szc-a3 .a3-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px;margin-bottom:5px;}
+.szc-a3 .a3-row>b{font-weight:700;color:var(--c-tx);margin-right:2px;}
+.szc-a3 .a3-tg{color:var(--c-acT);border-bottom:1px dotted var(--c-ac45);}
+.szc-a3 .a3-tg:not(:last-child)::after{content:",";color:var(--c-sub);}
+.szc-a3 .a3-stats{display:flex;flex-wrap:wrap;gap:2px 10px;margin-top:8px;padding-top:7px;border-top:1px solid var(--c-line);font-size:11.5px;color:var(--c-sub);}
+.szc-a3 .a3-stats i{font-style:normal;color:var(--c-tx);}
+.szc-a3 .a3-work{padding:4px 20px 14px;}
+.szc-a3 .a3-title{font-family:Georgia,${F_SERIF};font-size:21px;text-align:center;color:var(--c-acT);line-height:1.35;}
+.szc-a3 .a3-by{text-align:center;font-size:13px;color:var(--c-acT);margin:4px 0 12px;}
+.szc-a3 .a3-chap{font-family:Georgia,${F_SERIF};font-size:15px;text-align:center;margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid var(--c-line);}
+.szc-a3 .a3-notes{margin-bottom:12px;padding:8px 10px;background:var(--c-cm);font-size:12.5px;color:var(--c-tx2);border-left:3px solid var(--c-ac45);}
+.szc-a3 .a3-notes b{display:block;}
+.szc-a3 .a3-text{font-size:15px;line-height:1.85;font-family:${F_SERIF};}
+.szc-a3 .a3-text p{margin-bottom:10px;}
+.szc-a3 .a3-kudos{display:flex;gap:6px;align-items:flex-start;margin:0 14px 12px;padding:8px 10px;background:var(--c-cm);border-radius:4px;font-size:12px;color:var(--c-tx2);}
+.szc-a3 .a3-kudos svg{width:14px;height:14px;color:var(--c-ac);margin-top:2px;}
+.szc-a3 .a3-cms{padding:0 14px 14px;}
+.szc-a3 .a3-cmh{font-family:Georgia,serif;font-size:15px;padding:8px 0;border-top:1px solid var(--c-line2);}
+.szc-a3 .a3-c{border:1px solid var(--c-line2);border-radius:4px;margin-bottom:8px;background:var(--c-pa);}
+.szc-a3 .a3-c.sub{margin-left:18px;}
+.szc-a3 .a3-c.self{border-color:var(--c-ac45);background:var(--c-ac06);}
+.szc-a3 .a3-ch{display:flex;gap:8px;align-items:center;padding:6px 9px;background:var(--c-cm);border-bottom:1px solid var(--c-line);}
+.szc-a3 .a3-c.self .a3-ch{background:var(--c-ac12);}
+.szc-a3 .a3-ch>div{min-width:0;font-size:12.5px;line-height:1.35;}
+.szc-a3 .a3-ch b{color:var(--c-acT);}
+.szc-a3 .a3-ch small{display:block;font-size:10.5px;color:var(--c-sub);}
+.szc-a3 em{font-style:normal;font-size:10px;padding:1px 5px;margin-left:5px;border-radius:3px;background:var(--c-ac);color:#fff;}
+.szc-a3 .a3-cav{width:30px;height:30px;flex:none;overflow:hidden;border-radius:2px;display:block;}
+.szc-a3 .a3-cav i{font-size:13px;}
+.szc-a3 .a3-ct{padding:8px 10px 4px;font-size:13.5px;line-height:1.6;}
+.szc-a3 .a3-cf{padding:0 10px 7px;font-size:11px;color:var(--c-sub);text-align:right;}
+`;
+
+MORE.lofter = K => {
+    const { ex, r, note, book, ch, cms, has, nAll, avS, nm } = K;
+    const likes = Math.round(120 + r() * 3000), recs = Math.round(likes * (.2 + r() * .3)), heat = likes + recs + nAll;
+    const tags = [book, nm, ...(ex.tags || [])].filter(Boolean).slice(0, 6);
+    const st = {};
+    const one = (c, sub) => { const who = c.author ? nm : c.nick; return `<div class="lf-c${sub ? ' sub' : ''}">${cAv(who, c.author ? avS : '', 'lf-cav')}<div class="lf-cb"><div class="lf-cn"><b>${esc(who)}</b>${c.author ? '<em>作者</em>' : ''}<span>${c.likes ? SVG.heart + kNum(c.likes) : ''}</span></div><div class="lf-ct">${esc(c.text)}</div><div class="lf-cf">${fmt(cmWhen(ex, r, st), 'md')}</div></div></div>`; };
+    return `<div class="szc szc-lf">
+<div class="lf-bar"><span class="lf-back">${SVG.nBack}</span><b class="lf-logo">LOFTER</b><span class="lf-more">···</span></div>
+<div class="lf-au">${cAv(nm, avS, 'lf-av')}<div class="lf-id"><b>${esc(nm)}</b><small>${fmt(ex.saidAt, 'md')}</small></div><span class="lf-fo">+ 关注</span></div>
+<div class="lf-title">${esc(book)}${ch ? ` · ${esc(ch)}` : ''}</div>
+<div class="lf-text k-text">${paras(ex.text)}</div>
+${note ? `<div class="lf-note">${esc(note)}</div>` : ''}
+<div class="lf-tags">${tags.map(x => `<span>#${esc(x)}</span>`).join('')}</div>
+<div class="lf-stat"><span class="lf-heat">热度 ${kNum(heat)}</span><span class="lf-h">${SVG.heart}${kNum(likes)}</span><span class="lf-r">${SVG.thumb}${kNum(recs)}</span><span>${SVG.bubble}${nAll}</span></div>
+${has ? `<div class="lf-cmh">评论 ${nAll}</div><div class="lf-cms">${cms.map(c => one(c, false) + c.replies.map(x => one(x, true)).join('')).join('')}</div>` : ''}
+</div>`;
+};
+CSS_MORE += `
+.szc-lf{background:var(--c-pa);}
+.szc-lf .lf-bar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--c-line);}
+.szc-lf .lf-back svg{width:10px;height:17px;}
+.szc-lf .lf-logo{font-size:17px;letter-spacing:2px;font-weight:800;color:var(--c-acT);}
+.szc-lf .lf-more{color:var(--c-sub);font-weight:700;}
+.szc-lf .lf-au{display:flex;align-items:center;gap:10px;padding:14px 18px 6px;}
+.szc-lf .lf-av{width:40px;height:40px;border-radius:50%;overflow:hidden;flex:none;display:block;}
+.szc-lf .lf-id{flex:1;min-width:0;line-height:1.35;}
+.szc-lf .lf-id b{font-size:15px;}
+.szc-lf .lf-id small{display:block;font-size:11.5px;color:var(--c-sub);}
+.szc-lf .lf-fo{font-size:12.5px;color:var(--c-acT);border:1px solid var(--c-ac);border-radius:99px;padding:2px 12px;}
+.szc-lf .lf-title{padding:10px 18px 4px;font-size:18px;font-weight:700;}
+.szc-lf .lf-text{padding:6px 18px 4px;font-size:15.5px;line-height:1.9;}
+.szc-lf .lf-text p{margin-bottom:10px;}
+.szc-lf .lf-note{margin:4px 18px 8px;padding:8px 12px;border-left:3px solid var(--c-ac45);background:var(--c-ac06);font-size:13px;color:var(--c-tx2);}
+.szc-lf .lf-tags{display:flex;flex-wrap:wrap;gap:6px;padding:4px 18px 12px;}
+.szc-lf .lf-tags span{font-size:12px;padding:2px 10px;border-radius:99px;background:var(--c-bg);color:var(--c-tx2);}
+.szc-lf .lf-stat{display:flex;align-items:center;gap:18px;padding:10px 18px;border-top:1px solid var(--c-line);font-size:13px;color:var(--c-sub);}
+.szc-lf .lf-stat span{display:flex;align-items:center;gap:4px;}
+.szc-lf .lf-stat svg{width:17px;height:17px;}
+.szc-lf .lf-heat{margin-right:auto;}
+.szc-lf .lf-h svg{color:#ff4d6a;fill:#ff4d6a;}
+.szc-lf .lf-h svg path{fill:#ff4d6a;}
+.szc-lf .lf-r svg{color:#3b82f6;}
+.szc-lf .lf-r svg path{fill:#d6e6ff;}
+.szc-lf .lf-cmh{padding:12px 18px 4px;font-size:14px;font-weight:700;border-top:8px solid var(--c-bg);}
+.szc-lf .lf-cms{padding:0 18px 10px;background:var(--c-cm);}
+.szc-lf .lf-c{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--c-line);}
+.szc-lf .lf-c.sub{margin-left:42px;padding-top:4px;}
+.szc-lf .lf-c:last-child{border-bottom:0;}
+.szc-lf .lf-cav{width:32px;height:32px;border-radius:50%;overflow:hidden;flex:none;display:block;}
+.szc-lf .lf-c.sub .lf-cav{width:24px;height:24px;}
+.szc-lf .lf-cav i{font-size:13px;}
+.szc-lf .lf-cb{flex:1;min-width:0;}
+.szc-lf .lf-cn{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--c-sub);}
+.szc-lf .lf-cn b{font-weight:600;color:var(--c-tx2);}
+.szc-lf .lf-cn span{margin-left:auto;display:flex;align-items:center;gap:2px;}
+.szc-lf .lf-cn svg{width:13px;height:13px;}
+.szc-lf em{font-style:normal;font-size:10px;padding:1px 5px;border-radius:3px;background:var(--c-ac);color:#fff;}
+.szc-lf .lf-ct{font-size:14px;line-height:1.6;margin-top:2px;}
+.szc-lf .lf-cf{font-size:11px;color:var(--c-sub);margin-top:2px;}
+`;
+
+MORE.duanping = K => {
+    const { ex, r, note, book, ch, chE, cms, has, nAll } = K;
+    const ps = plines(ex.text);
+    const st = {};
+    const one = (c, i) => `<div class="dp-c">${cAv(c.nick, '', 'dp-cav')}<div class="dp-cb"><div class="dp-cn"><b>${esc(c.nick)}</b><span class="dp-lv">Lv.${3 + (hash(c.nick) % 9)}</span>${i < 2 && c.likes ? '<span class="dp-hot">神评</span>' : ''}</div><div class="dp-ct">${esc(c.text)}</div>${c.replies.length ? `<div class="dp-rs">${c.replies.map(x => `<p><b>${esc(x.nick)}</b>：${esc(x.text)}</p>`).join('')}</div>` : ''}<div class="dp-cf"><span>${fmt(cmWhen(ex, r, st), 'md')}</span><span>${SVG.thumb}${c.likes ? kNum(c.likes) : '赞'}</span></div></div></div>`;
+    const qShort = Array.from(String(ex.text).replace(/\s+/g, '')).slice(0, 36).join('') + (Array.from(ex.text).length > 36 ? '…' : '');
+    return `<div class="szc szc-dp">
+<div class="dp-bar"><span>${esc(book)}</span><span>${chE}</span></div>
+<div class="dp-page">
+${ch ? `<div class="dp-chap">${chE}</div>` : ''}
+<div class="dp-text k-text" style="font-size:${fz(ex.text, 17, 15, 220, 60)}px">${ps.map((x, i) => `<p><span class="dp-ul">${esc(x)}</span><span class="dp-bub">${i === 0 && has ? nAll + Math.round(r() * 60) : Math.round(3 + r() * 300)}</span></p>`).join('')}</div>
+${note ? `<div class="dp-note">${SVG.pen}${esc(note)}</div>` : ''}
+<div class="dp-who">—— ${esc(K.nm)}</div>
+</div>
+${has ? `<div class="dp-panel"><div class="dp-ph"><b>段评</b><span>${nAll} 条</span><span class="dp-tab"><i class="on">最热</i><i>最新</i></span></div><div class="dp-q">${esc(qShort)}</div>${cms.map(one).join('')}</div>` : ''}
+</div>`;
+};
+CSS_MORE += `
+.szc-dp{background:var(--c-pa);}
+.szc-dp .dp-bar{display:flex;justify-content:space-between;gap:10px;padding:10px 20px 0;font-size:11.5px;color:var(--c-sub);}
+.szc-dp .dp-bar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.szc-dp .dp-page{padding:14px 22px 16px;}
+.szc-dp .dp-chap{font-size:21px;font-weight:700;margin-bottom:14px;}
+.szc-dp .dp-text{line-height:2;font-family:${F_SERIF};}
+.szc-dp .dp-text p{text-indent:2em;margin-bottom:8px;}
+.szc-dp .dp-ul{border-bottom:1.5px dashed var(--c-ac);padding-bottom:1px;}
+.szc-dp .dp-bub{display:inline-block;text-indent:0;margin-left:4px;padding:0 6px;min-width:20px;height:17px;line-height:17px;font-size:10.5px;font-family:-apple-system,"PingFang SC",sans-serif;text-align:center;color:#fff;background:var(--c-ac);border-radius:9px 9px 9px 2px;vertical-align:3px;}
+.szc-dp .dp-note{display:flex;gap:6px;margin-top:6px;padding:8px 10px;background:var(--c-ac06);border-radius:6px;font-size:13px;color:var(--c-tx2);}
+.szc-dp .dp-note svg{width:14px;height:14px;margin-top:3px;color:var(--c-acT);}
+.szc-dp .dp-who{text-align:right;font-size:12.5px;color:var(--c-sub);margin-top:8px;}
+.szc-dp .dp-panel{background:var(--c-cm);border-radius:16px 16px 0 0;box-shadow:0 -4px 14px rgba(0,0,0,.06);padding:12px 16px 10px;}
+.szc-dp .dp-ph{display:flex;align-items:center;gap:6px;}
+.szc-dp .dp-ph b{font-size:16px;}
+.szc-dp .dp-ph>span{font-size:12px;color:var(--c-sub);}
+.szc-dp .dp-tab{margin-left:auto;display:flex;gap:10px;font-size:12px;}
+.szc-dp .dp-tab i{font-style:normal;color:var(--c-sub);}
+.szc-dp .dp-tab i.on{color:var(--c-acT);font-weight:700;}
+.szc-dp .dp-q{margin:8px 0 4px;padding:6px 10px;border-left:3px solid var(--c-ac);background:var(--c-ac06);font-size:12.5px;color:var(--c-tx2);}
+.szc-dp .dp-c{display:flex;gap:10px;padding:11px 0;border-bottom:1px solid var(--c-cline);}
+.szc-dp .dp-c:last-child{border-bottom:0;}
+.szc-dp .dp-cav{width:32px;height:32px;border-radius:50%;overflow:hidden;flex:none;display:block;}
+.szc-dp .dp-cav i{font-size:13px;}
+.szc-dp .dp-cb{flex:1;min-width:0;}
+.szc-dp .dp-cn{display:flex;align-items:center;gap:5px;font-size:12.5px;}
+.szc-dp .dp-cn b{font-weight:600;color:var(--c-tx2);}
+.szc-dp .dp-lv{font-size:9.5px;padding:0 4px;border-radius:3px;background:var(--c-ac12);color:var(--c-acT);}
+.szc-dp .dp-hot{font-size:9.5px;padding:0 4px;border-radius:3px;border:1px solid var(--c-ac45);color:var(--c-acT);}
+.szc-dp .dp-ct{font-size:14px;line-height:1.6;margin-top:3px;}
+.szc-dp .dp-rs{margin-top:6px;padding:6px 9px;background:var(--c-csoft);border-radius:6px;font-size:12.5px;color:var(--c-tx2);}
+.szc-dp .dp-rs b{font-weight:600;}
+.szc-dp .dp-cf{display:flex;justify-content:space-between;font-size:11px;color:var(--c-sub);margin-top:4px;}
+.szc-dp .dp-cf span{display:flex;align-items:center;gap:3px;}
+.szc-dp .dp-cf svg{width:13px;height:13px;}
+`;
+
+MORE.kindle = K => {
+    const { ex, note, book, ch, chE, nm } = K;
+    const loc = 120 + (hash(ex.id) % 6800); const pct = 3 + (hash(ex.id + 'p') % 94);
+    const d = new Date(ex.saidAt);
+    return `<div class="szc szc-kd">
+<div class="kd-top"><span>${esc(book)}</span><span>${pad(d.getHours())}:${pad(d.getMinutes())}</span></div>
+<div class="kd-page">
+${ch ? `<div class="kd-chap">${chE}</div>` : ''}
+<div class="kd-text k-text" style="font-size:${fz(ex.text, 17, 15, 260, 70)}px">${plines(ex.text).map(x => `<p><mark>${esc(x)}</mark></p>`).join('')}</div>
+<div class="kd-note"><div class="kd-nh"><b>注释</b><small>位置 ${loc} · ${fmt(ex.savedAt || ex.saidAt, 'cn')}</small></div><div class="kd-nt">${note ? esc(note) : `${esc(nm)}，${fmt(ex.saidAt, 'cnt')}`}</div></div>
+</div>
+<div class="kd-foot"><span>位置 ${loc}</span><span class="kd-prog"><i style="width:${pct}%"></i></span><span>${pct}%</span></div>
+</div>`;
+};
+CSS_MORE += `
+.szc-kd{background:var(--c-pa);font-family:"Bookerly",${F_SERIF};color:var(--c-tx);}
+.szc-kd .kd-top{display:flex;justify-content:space-between;gap:10px;padding:12px 22px 0;font-size:11px;color:var(--c-sub);font-family:-apple-system,"PingFang SC",sans-serif;}
+.szc-kd .kd-top span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.szc-kd .kd-page{padding:18px 26px 14px;}
+.szc-kd .kd-chap{font-size:16px;font-weight:700;text-align:center;margin-bottom:16px;letter-spacing:1px;}
+.szc-kd .kd-text{line-height:1.95;}
+.szc-kd .kd-text p{text-indent:2em;margin-bottom:6px;}
+.szc-kd mark{background:var(--c-ac);color:inherit;padding:1px 0;-webkit-box-decoration-break:clone;box-decoration-break:clone;}
+.szc-kd .kd-note{margin-top:16px;border:1px solid var(--c-line2);border-radius:4px;background:var(--c-pa);}
+.szc-kd .kd-nh{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-bottom:1px solid var(--c-line2);font-family:-apple-system,"PingFang SC",sans-serif;}
+.szc-kd .kd-nh b{font-size:13px;}
+.szc-kd .kd-nh small{font-size:10.5px;color:var(--c-sub);}
+.szc-kd .kd-nt{padding:8px 10px;font-size:13.5px;line-height:1.7;color:var(--c-tx2);}
+.szc-kd .kd-foot{display:flex;align-items:center;gap:10px;padding:8px 22px 14px;font-size:10.5px;color:var(--c-sub);font-family:-apple-system,"PingFang SC",sans-serif;}
+.szc-kd .kd-prog{flex:1;height:3px;background:var(--c-line2);border-radius:2px;overflow:hidden;}
+.szc-kd .kd-prog i{display:block;height:100%;background:var(--c-tx);}
+`;
+
+MORE.wechat = K => {
+    const { ex, note, avS, nm, un } = K;
+    const d = new Date(ex.saidAt);
+    const ps = plines(ex.text); const bubs = ps.length <= 6 ? ps : [ex.text];
+    const other = ex.isUser ? charNameFallback() : nm;
+    const msg = (txt, me, name, src) => `<div class="wc-m${me ? ' me' : ''}">${cAv(name, src, 'wc-av')}<div class="wc-b k-text">${paras(txt)}</div></div>`;
+    const main = bubs.map(x => msg(x, ex.isUser, nm, avS)).join('');
+    const reply = note ? msg(note, !ex.isUser, ex.isUser ? other : un, '') : '';
+    return `<div class="szc szc-wc">
+<div class="wc-bar"><span class="wc-back">${SVG.nBack}</span><b>${esc(other)}</b><span class="wc-more">···</span></div>
+<div class="wc-chat">
+<div class="wc-time">${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}</div>
+${main}${reply}
+</div>
+<div class="wc-in"><span class="wc-ic">${SVG.mic}</span><span class="wc-box"></span><span class="wc-ic">☺</span><span class="wc-ic">${SVG.plus}</span></div>
+</div>`;
+};
+CSS_MORE += `
+.szc-wc{background:var(--c-bg);}
+.szc-wc .wc-bar{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;background:var(--c-bg);border-bottom:1px solid var(--c-bgline);}
+.szc-wc .wc-bar b{font-size:16px;font-weight:600;}
+.szc-wc .wc-back svg{width:10px;height:17px;}
+.szc-wc .wc-more{font-weight:700;letter-spacing:1px;}
+.szc-wc .wc-chat{padding:12px 12px 18px;}
+.szc-wc .wc-time{text-align:center;font-size:12px;color:var(--c-sub);margin:4px 0 12px;}
+.szc-wc .wc-m{display:flex;align-items:flex-start;gap:9px;margin-bottom:12px;}
+.szc-wc .wc-m.me{flex-direction:row-reverse;}
+.szc-wc .wc-av{width:40px;height:40px;border-radius:5px;overflow:hidden;flex:none;display:block;}
+.szc-wc .wc-av i{font-size:16px;}
+.szc-wc .wc-b{position:relative;max-width:74%;padding:9px 12px;border-radius:5px;background:var(--c-pa);font-size:16px;line-height:1.55;}
+.szc-wc .wc-b::before{content:"";position:absolute;top:13px;left:-5px;border:6px solid transparent;border-left:0;border-right-color:var(--c-pa);}
+.szc-wc .wc-m.me .wc-b{background:var(--c-ac);color:#111;}
+.szc-wc .wc-m.me .wc-b::before{left:auto;right:-5px;border-right:0;border-left:6px solid var(--c-ac);}
+.szc-wc .wc-b p+p{margin-top:6px;}
+.szc-wc .wc-in{display:flex;align-items:center;gap:9px;padding:9px 12px 14px;background:var(--c-bgl);border-top:1px solid var(--c-bgline);}
+.szc-wc .wc-ic{width:27px;height:27px;flex:none;display:flex;align-items:center;justify-content:center;border:1.5px solid var(--c-tx);border-radius:50%;font-size:16px;line-height:1;}
+.szc-wc .wc-ic svg{width:17px;height:17px;}
+.szc-wc .wc-ic:last-child{border:0;}
+.szc-wc .wc-ic:last-child svg{width:28px;height:28px;}
+.szc-wc .wc-box{flex:1;height:36px;background:var(--c-pa);border-radius:5px;}
+`;
+MORE.imsg = K => {
+    const { ex, note, avS, nm, un } = K;
+    const d = new Date(ex.saidAt);
+    const other = ex.isUser ? charNameFallback() : nm;
+    const ps = plines(ex.text); const bubs = ps.length <= 6 ? ps : [ex.text];
+    const msg = (txt, me, last) => `<div class="im-m${me ? ' me' : ''}${last ? ' tail' : ''}"><div class="im-b k-text">${paras(txt)}</div></div>`;
+    const main = bubs.map((x, i) => msg(x, ex.isUser, i === bubs.length - 1)).join('');
+    const wk = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+    return `<div class="szc szc-im">
+<div class="im-top"><span class="im-back">${SVG.nBack}</span><div class="im-who">${cAv(other, ex.isUser ? '' : avS, 'im-av')}<b>${esc(other)} ›</b></div><span class="im-vid">${SVG.nCam}</span></div>
+<div class="im-chat">
+<div class="im-time"><b>iMessage</b><br>${wk} ${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}</div>
+${main}
+${note ? msg(note, !ex.isUser, true) : ''}
+${(note ? !ex.isUser : ex.isUser) ? '<div class="im-read">已送达</div>' : ''}
+</div>
+<div class="im-in"><span class="im-plus">+</span><span class="im-box">iMessage</span></div>
+</div>`;
+};
+CSS_MORE += `
+.szc-im{background:var(--c-pa);}
+.szc-im .im-top{display:flex;align-items:flex-start;justify-content:space-between;padding:12px 16px 10px;background:var(--c-pa);border-bottom:1px solid var(--c-line);color:var(--c-acT);}
+.szc-im .im-back svg{width:11px;height:19px;margin-top:14px;color:var(--c-ac);}
+.szc-im .im-vid svg{width:24px;height:24px;margin-top:12px;color:var(--c-ac);}
+.szc-im .im-who{display:flex;flex-direction:column;align-items:center;gap:4px;}
+.szc-im .im-av{width:52px;height:52px;border-radius:50%;overflow:hidden;display:block;}
+.szc-im .im-av i{font-size:20px;}
+.szc-im .im-who b{font-size:12px;font-weight:500;color:var(--c-tx);}
+.szc-im .im-chat{padding:10px 14px 18px;}
+.szc-im .im-time{text-align:center;font-size:11px;color:var(--c-sub);margin:4px 0 12px;line-height:1.4;}
+.szc-im .im-time b{font-weight:600;}
+.szc-im .im-m{display:flex;margin-bottom:3px;}
+.szc-im .im-m.tail{margin-bottom:10px;}
+.szc-im .im-m.me{justify-content:flex-end;}
+.szc-im .im-b{position:relative;max-width:76%;padding:8px 13px;border-radius:18px;background:var(--c-cm);color:var(--c-tx);font-size:16px;line-height:1.45;}
+.szc-im .im-m.me .im-b{background:var(--c-ac);color:#fff;}
+.szc-im .im-m.tail .im-b{border-bottom-left-radius:5px;}
+.szc-im .im-m.me.tail .im-b{border-bottom-left-radius:18px;border-bottom-right-radius:5px;}
+.szc-im .im-b p+p{margin-top:5px;}
+.szc-im .im-read{text-align:right;font-size:11px;color:var(--c-sub);margin-top:-6px;}
+.szc-im .im-in{display:flex;align-items:center;gap:9px;padding:8px 12px 14px;}
+.szc-im .im-plus{width:32px;height:32px;border-radius:50%;background:var(--c-cm);display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--c-sub);line-height:1;}
+.szc-im .im-box{flex:1;height:34px;line-height:32px;border:1px solid var(--c-line2);border-radius:17px;padding:0 13px;font-size:15px;color:var(--c-sub);}
+`;
+
+MORE.weibo = K => {
+    const { ex, r, note, cdata, cms, has, nAll, avS, nm } = K;
+    const hot = cdata?.hot || `${nm}深夜发文`;
+    const sumL = cms.reduce((a, c) => a + c.likes, 0);
+    const likes = Math.max(sumL * (2 + r() * 3), 2000 + r() * 90000), rts = likes * (.1 + r() * .2), heat = Math.round(likes * (30 + r() * 40));
+    const d = new Date(ex.saidAt);
+    const st = {};
+    const one = c => { const who = c.author ? nm : c.nick; return `<div class="wb-c">${cAv(who, c.author ? avS : '', 'wb-cav')}<div class="wb-cb"><div class="wb-cn"><b>${esc(who)}</b>${c.author ? '<em>博主</em>' : ''}</div><div class="wb-ct">${esc(c.text)}</div>${c.replies.length ? `<div class="wb-rs">${c.replies.slice(0, 2).map(x => `<p><b>${esc(x.author ? nm : x.nick)}</b>${x.author ? '<em>博主</em>' : ''}：${esc(x.text)}</p>`).join('')}${c.replies.length > 2 ? `<span>共${c.replies.length}条回复 ›</span>` : ''}</div>` : ''}<div class="wb-cf"><span>${fmt(cmWhen(ex, r, st), 'md')} 来自${REGIONS[(hash(who) >>> 3) % REGIONS.length]}</span><span>${SVG.thumb}${c.likes ? kNum(c.likes) : '赞'}</span></div></div></div>`; };
+    return `<div class="szc szc-wb">
+<div class="wb-hot"><div class="wb-hh"><b>微博热搜</b><small>实时上升热点</small></div><div class="wb-row"><i>1</i><span>#${esc(hot)}#</span><small>${kNum(heat)}</small><em>爆</em></div></div>
+<div class="wb-post">
+<div class="wb-head">${cAv(nm, avS, 'wb-av')}<span class="wb-v">V</span><div class="wb-id"><b>${esc(nm)}</b><small>${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())} 来自 iPhone客户端</small></div><span class="wb-fo">+ 关注</span></div>
+<div class="wb-text k-text"><span class="wb-tp">#${esc(hot)}#</span>${paras(ex.text)}</div>
+${note ? `<div class="wb-note">${esc(note)}</div>` : ''}
+<div class="wb-acts"><span>${SVG.xRt}${kNum(rts)}</span><span>${SVG.bubble}${has ? kNum(nAll * 37 + 12) : '评论'}</span><span>${SVG.thumb}${kNum(likes)}</span></div>
+</div>
+${has ? `<div class="wb-cmh"><b>评论 ${kNum(nAll * 37 + 12)}</b><span>按热度</span></div><div class="wb-cms">${cms.map(one).join('')}</div>` : ''}
+</div>`;
+};
+CSS_MORE += `
+.szc-wb{background:var(--c-bg);}
+.szc-wb .wb-hot{background:var(--c-pa);padding:12px 16px 10px;margin-bottom:8px;}
+.szc-wb .wb-hh{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;}
+.szc-wb .wb-hh b{font-size:16px;color:var(--c-acT);}
+.szc-wb .wb-hh small{font-size:11px;color:var(--c-sub);}
+.szc-wb .wb-row{display:flex;align-items:center;gap:8px;font-size:15px;}
+.szc-wb .wb-row i{font-style:normal;font-weight:800;color:#ff3852;width:14px;text-align:center;}
+.szc-wb .wb-row span{flex:1;min-width:0;}
+.szc-wb .wb-row small{font-size:11.5px;color:var(--c-sub);}
+.szc-wb .wb-row em{font-style:normal;font-size:11px;line-height:1;padding:3px 4px;border-radius:4px;background:#ff3852;color:#fff;font-weight:700;}
+.szc-wb .wb-post{background:var(--c-pa);padding:14px 16px 4px;}
+.szc-wb .wb-head{position:relative;display:flex;align-items:center;gap:10px;}
+.szc-wb .wb-av{width:42px;height:42px;border-radius:50%;overflow:hidden;flex:none;display:block;}
+.szc-wb .wb-v{position:absolute;left:29px;top:29px;width:15px;height:15px;border-radius:50%;background:var(--c-ac);color:#fff;font-size:10px;line-height:15px;text-align:center;font-weight:800;font-style:italic;border:1.5px solid #fff;box-sizing:content-box;}
+.szc-wb .wb-id{flex:1;min-width:0;line-height:1.35;}
+.szc-wb .wb-id b{font-size:15px;color:var(--c-link);}
+.szc-wb .wb-id small{display:block;font-size:11px;color:var(--c-sub);}
+.szc-wb .wb-fo{font-size:12.5px;color:var(--c-acT);border:1px solid var(--c-ac);border-radius:99px;padding:2px 11px;}
+.szc-wb .wb-text{margin:10px 0 8px;font-size:16px;line-height:1.7;}
+.szc-wb .wb-text p+p{margin-top:6px;}
+.szc-wb .wb-tp{color:#507daf;}
+.szc-wb .wb-note{margin:0 0 8px;padding:8px 10px;background:var(--c-bg);border-radius:4px;font-size:13.5px;color:var(--c-tx2);}
+.szc-wb .wb-acts{display:flex;justify-content:space-around;padding:10px 0 8px;border-top:1px solid var(--c-line);font-size:13px;color:var(--c-sub);}
+.szc-wb .wb-acts span{display:flex;align-items:center;gap:5px;}
+.szc-wb .wb-acts svg{width:17px;height:17px;}
+.szc-wb .wb-cmh{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding:11px 16px 6px;background:var(--c-cm);font-size:14px;}
+.szc-wb .wb-cmh span{font-size:12px;color:var(--c-sub);}
+.szc-wb .wb-cms{background:var(--c-cm);padding:0 16px 8px;}
+.szc-wb .wb-c{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--c-cline);}
+.szc-wb .wb-c:last-child{border-bottom:0;}
+.szc-wb .wb-cav{width:34px;height:34px;border-radius:50%;overflow:hidden;flex:none;display:block;}
+.szc-wb .wb-cav i{font-size:14px;}
+.szc-wb .wb-cb{flex:1;min-width:0;}
+.szc-wb .wb-cn{font-size:13px;color:var(--c-link);font-weight:600;}
+.szc-wb .wb-cn b{font-weight:600;}
+.szc-wb em{font-style:normal;font-size:10px;padding:1px 4px;margin-left:4px;border-radius:3px;background:var(--c-ac12);color:var(--c-acT);font-weight:600;}
+.szc-wb .wb-ct{font-size:14px;line-height:1.6;margin-top:2px;}
+.szc-wb .wb-rs{margin-top:6px;padding:6px 9px;background:var(--c-bg);border-radius:4px;font-size:13px;line-height:1.6;}
+.szc-wb .wb-rs b{color:var(--c-link);font-weight:600;}
+.szc-wb .wb-rs span{display:block;color:var(--c-link);font-size:12px;}
+.szc-wb .wb-cf{display:flex;justify-content:space-between;font-size:11px;color:var(--c-sub);margin-top:4px;}
+.szc-wb .wb-cf span{display:flex;align-items:center;gap:3px;}
+.szc-wb .wb-cf svg{width:13px;height:13px;}
+`;
+
+MORE.douban = K => {
+    const { ex, r, note, book, cdata, cms, has, nAll, avS, nm } = K;
+    const lines = plines(ex.text);
+    const title = cdata?.title || (Array.from(lines[0] || '').length > 22 ? Array.from(lines[0]).slice(0, 20).join('') + '……' : lines[0] || '无题');
+    const group = cdata?.group || `${book}小组`;
+    const st = {};
+    const one = c => `<div class="dbn-c"><div class="dbn-ch">${cAv(c.author ? nm : c.nick, c.author ? avS : '', 'dbn-cav')}<b>${esc(c.author ? nm : c.nick)}</b>${c.author ? '<em>楼主</em>' : ''}<small>${fmt(cmWhen(ex, r, st), 'full')}</small></div><div class="dbn-ct">${esc(c.text)}</div>${c.replies.map(x => `<div class="dbn-rp"><div class="dbn-qt">${esc(c.author ? nm : c.nick)}：${esc(Array.from(c.text).slice(0, 30).join(''))}${Array.from(c.text).length > 30 ? '…' : ''}</div><div class="dbn-ch">${cAv(x.author ? nm : x.nick, x.author ? avS : '', 'dbn-cav')}<b>${esc(x.author ? nm : x.nick)}</b>${x.author ? '<em>楼主</em>' : ''}</div><div class="dbn-ct">${esc(x.text)}</div></div>`).join('')}<div class="dbn-cf">${c.likes ? `赞 (${kNum(c.likes)})` : '赞'} · 回应</div></div>`;
+    return `<div class="szc szc-dbn">
+<div class="dbn-top"><b class="dbn-logo">豆瓣</b><span>小组</span></div>
+<div class="dbn-grp"><span class="dbn-gi">${esc(Array.from(group)[0] || '组')}</span><b>${esc(group)}</b><small>${kNum(3000 + (hash(group) % 90000))} 个成员</small></div>
+<div class="dbn-post">
+<div class="dbn-title">${esc(title)}</div>
+<div class="dbn-au">${cAv(nm, avS, 'dbn-av')}<b>${esc(nm)}</b><em>楼主</em><small>${fmt(ex.saidAt, 'full')}</small></div>
+<div class="dbn-text k-text">${paras(ex.text)}</div>
+${note ? `<div class="dbn-note">${esc(note)}</div>` : ''}
+<div class="dbn-acts"><span>赞 ${Math.round(20 + r() * 400)}</span><span>收藏 ${Math.round(10 + r() * 200)}</span><span>转发</span></div>
+</div>
+${has ? `<div class="dbn-cmh">回应 · ${nAll}</div><div class="dbn-cms">${cms.map(one).join('')}</div>` : ''}
+</div>`;
+};
+CSS_MORE += `
+.szc-dbn{background:var(--c-pa);font-size:14px;}
+.szc-dbn .dbn-top{display:flex;align-items:baseline;gap:6px;padding:12px 16px;border-bottom:1px solid var(--c-line);}
+.szc-dbn .dbn-logo{font-size:19px;color:var(--c-acT);letter-spacing:1px;}
+.szc-dbn .dbn-top span{font-size:13px;color:var(--c-sub);}
+.szc-dbn .dbn-grp{display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--c-ac06);}
+.szc-dbn .dbn-gi{width:30px;height:30px;border-radius:4px;background:var(--c-ac);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;}
+.szc-dbn .dbn-grp b{font-size:14px;color:var(--c-acT);}
+.szc-dbn .dbn-grp small{margin-left:auto;font-size:11px;color:var(--c-sub);}
+.szc-dbn .dbn-post{padding:14px 18px 10px;}
+.szc-dbn .dbn-title{font-size:19px;font-weight:700;line-height:1.45;margin-bottom:10px;}
+.szc-dbn .dbn-au{display:flex;align-items:center;gap:7px;font-size:13px;margin-bottom:12px;}
+.szc-dbn .dbn-au b{color:var(--c-link);font-weight:500;}
+.szc-dbn .dbn-au small{margin-left:auto;font-size:11px;color:var(--c-sub);}
+.szc-dbn .dbn-av{width:28px;height:28px;border-radius:3px;overflow:hidden;flex:none;display:block;}
+.szc-dbn em{font-style:normal;font-size:10px;padding:1px 4px;border-radius:2px;background:var(--c-ac12);color:var(--c-acT);}
+.szc-dbn .dbn-text{font-size:15.5px;line-height:1.85;}
+.szc-dbn .dbn-text p{margin-bottom:10px;}
+.szc-dbn .dbn-note{padding:8px 10px;background:var(--c-bg);border:1px dashed var(--c-line2);font-size:13px;color:var(--c-tx2);margin-bottom:8px;}
+.szc-dbn .dbn-acts{display:flex;gap:16px;font-size:12px;color:var(--c-sub);padding-top:6px;}
+.szc-dbn .dbn-cmh{padding:10px 18px;font-size:14px;font-weight:700;color:var(--c-acT);border-top:1px solid var(--c-line);background:var(--c-ac06);}
+.szc-dbn .dbn-cms{padding:0 18px 10px;background:var(--c-cm);}
+.szc-dbn .dbn-c{padding:11px 0;border-bottom:1px dashed var(--c-cline);}
+.szc-dbn .dbn-c:last-child{border-bottom:0;}
+.szc-dbn .dbn-ch{display:flex;align-items:center;gap:6px;font-size:12.5px;}
+.szc-dbn .dbn-ch b{color:var(--c-link);font-weight:500;}
+.szc-dbn .dbn-ch small{margin-left:auto;font-size:10.5px;color:var(--c-sub);}
+.szc-dbn .dbn-cav{width:24px;height:24px;border-radius:3px;overflow:hidden;flex:none;display:block;}
+.szc-dbn .dbn-cav i{font-size:11px;}
+.szc-dbn .dbn-ct{font-size:14px;line-height:1.65;margin:5px 0 0 30px;}
+.szc-dbn .dbn-rp{margin:8px 0 0 30px;}
+.szc-dbn .dbn-qt{padding:5px 8px;background:var(--c-bg);font-size:12px;color:var(--c-sub);margin-bottom:6px;border-left:2px solid var(--c-line2);}
+.szc-dbn .dbn-rp .dbn-ct{margin-left:30px;}
+.szc-dbn .dbn-cf{text-align:right;font-size:11px;color:var(--c-sub);margin-top:4px;}
+`;
+
+MORE.zhihu = K => {
+    const { ex, r, note, cdata, cms, has, nAll, avS, nm } = K;
+    const title = cdata?.title || `${nm}说过最让你心动的一句话是什么？`;
+    const sumL = cms.reduce((a, c) => a + c.likes, 0);
+    const up = Math.round(Math.max(sumL * (1.5 + r()), 800 + r() * 20000));
+    const st = {};
+    const one = (c, sub) => { const who = c.author ? nm : c.nick; return `<div class="zh-c${sub ? ' sub' : ''}">${cAv(who, c.author ? avS : '', 'zh-cav')}<div class="zh-cb"><div class="zh-cn"><b>${esc(who)}</b>${c.author ? '<em>作者</em>' : ''}</div><div class="zh-ct">${esc(c.text)}</div><div class="zh-cf"><span>${fmt(cmWhen(ex, r, st), 'md')} · IP 属地${REGIONS[(hash(who) >>> 3) % REGIONS.length]}</span><span>${SVG.thumb}${c.likes ? kNum(c.likes) : ''}</span></div></div></div>`; };
+    return `<div class="szc szc-zh">
+<div class="zh-q"><div class="zh-qt">${esc(title)}</div><small>${Math.round(40 + r() * 900)} 个回答 · ${kNum(up * (6 + r() * 10))} 浏览</small></div>
+<div class="zh-ans">
+<div class="zh-au">${cAv(nm, avS, 'zh-av')}<div class="zh-id"><b>${esc(nm)}</b><small>${esc(K.book)}</small></div><span class="zh-fo">+ 关注</span></div>
+<div class="zh-up">${kNum(up)} 人赞同了该回答</div>
+<div class="zh-text k-text">${paras(ex.text)}</div>
+${note ? `<div class="zh-note">${esc(note)}</div>` : ''}
+<div class="zh-date">发布于 ${fmt(ex.saidAt, 'default')}</div>
+<div class="zh-acts"><span class="zh-vote">▲ 赞同 ${kNum(up)}</span><span class="zh-vote">▼</span><span>${SVG.bubble}${has ? nAll + ' 条评论' : '评论'}</span><span>${SVG.star}收藏</span></div>
+</div>
+${has ? `<div class="zh-cmh">评论 ${nAll}</div><div class="zh-cms">${cms.map(c => one(c, false) + c.replies.map(x => one(x, true)).join('')).join('')}</div>` : ''}
+</div>`;
+};
+CSS_MORE += `
+.szc-zh{background:var(--c-bg);}
+.szc-zh .zh-q{background:var(--c-pa);padding:16px 18px 12px;margin-bottom:8px;}
+.szc-zh .zh-qt{font-size:19px;font-weight:700;line-height:1.45;}
+.szc-zh .zh-q small{display:block;margin-top:6px;font-size:12px;color:var(--c-sub);}
+.szc-zh .zh-ans{background:var(--c-pa);padding:14px 18px 6px;}
+.szc-zh .zh-au{display:flex;align-items:center;gap:10px;}
+.szc-zh .zh-av{width:38px;height:38px;border-radius:4px;overflow:hidden;flex:none;display:block;}
+.szc-zh .zh-id{flex:1;min-width:0;line-height:1.35;}
+.szc-zh .zh-id b{font-size:15px;}
+.szc-zh .zh-id small{display:block;font-size:12px;color:var(--c-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.szc-zh .zh-fo{font-size:13px;color:var(--c-acT);background:var(--c-ac12);border-radius:4px;padding:3px 11px;}
+.szc-zh .zh-up{font-size:13px;color:var(--c-sub);margin:12px 0 8px;}
+.szc-zh .zh-text{font-size:16px;line-height:1.8;}
+.szc-zh .zh-text p{margin-bottom:12px;}
+.szc-zh .zh-note{padding:8px 12px;border-left:3px solid var(--c-line2);color:var(--c-tx2);font-size:14px;margin-bottom:10px;}
+.szc-zh .zh-date{font-size:12px;color:var(--c-sub);margin-bottom:10px;}
+.szc-zh .zh-acts{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--c-line);font-size:13px;color:var(--c-sub);}
+.szc-zh .zh-acts span{display:flex;align-items:center;gap:4px;}
+.szc-zh .zh-acts span:nth-child(3){margin-left:auto;}
+.szc-zh .zh-acts svg{width:16px;height:16px;}
+.szc-zh .zh-vote{background:var(--c-ac12);color:var(--c-acT);border-radius:4px;padding:4px 10px;font-weight:600;}
+.szc-zh .zh-cmh{margin-top:8px;padding:12px 18px 4px;background:var(--c-cm);font-size:15px;font-weight:700;}
+.szc-zh .zh-cms{background:var(--c-cm);padding:0 18px 10px;}
+.szc-zh .zh-c{display:flex;gap:10px;padding:11px 0;border-bottom:1px solid var(--c-cline);}
+.szc-zh .zh-c.sub{margin-left:40px;padding-top:4px;}
+.szc-zh .zh-c:last-child{border-bottom:0;}
+.szc-zh .zh-cav{width:30px;height:30px;border-radius:50%;overflow:hidden;flex:none;display:block;}
+.szc-zh .zh-c.sub .zh-cav{width:24px;height:24px;}
+.szc-zh .zh-cav i{font-size:12px;}
+.szc-zh .zh-cb{flex:1;min-width:0;}
+.szc-zh .zh-cn{font-size:13px;color:var(--c-tx2);}
+.szc-zh .zh-cn b{font-weight:600;}
+.szc-zh em{font-style:normal;font-size:10px;padding:1px 4px;margin-left:4px;border-radius:3px;background:var(--c-ac12);color:var(--c-acT);}
+.szc-zh .zh-ct{font-size:14.5px;line-height:1.6;margin-top:2px;}
+.szc-zh .zh-cf{display:flex;justify-content:space-between;font-size:11.5px;color:var(--c-sub);margin-top:4px;}
+.szc-zh .zh-cf span{display:flex;align-items:center;gap:3px;}
+.szc-zh .zh-cf svg{width:13px;height:13px;}
+`;
+
+MORE.qzone = K => {
+    const { ex, r, note, cms, has, nAll, avS, nm, un } = K;
+    const d = new Date(ex.saidAt);
+    const nameOf = c => c.author ? nm : c.nick;
+    const likers = [...new Set([...cms.map(nameOf), ...FRIENDS.filter(() => r() < .4)])].filter(x => x !== nm).slice(0, 4);
+    const nLike = Math.max(likers.length, Math.round(8 + r() * 200));
+    const rows = [];
+    if (note) rows.push(`<p><b>${esc(un)}</b>：${esc(note)}</p>`);
+    cms.forEach(c => { rows.push(`<p><b>${esc(nameOf(c))}</b>：${esc(c.text)}</p>`); c.replies.forEach(x => rows.push(`<p class="qz-r"><b>${esc(nameOf(x))}</b> 回复 <b>${esc(nameOf(c))}</b>：${esc(x.text)}</p>`)); });
+    return `<div class="szc szc-qz">
+<div class="qz-bar"><span class="qz-back">${SVG.nBack}</span><b>好友动态</b><span>···</span></div>
+<div class="qz-post">
+<div class="qz-head">${cAv(nm, avS, 'qz-av')}<div class="qz-id"><b>${esc(nm)}</b><small>${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}  来自 iPhone</small></div></div>
+<div class="qz-text k-text">${paras(ex.text)}</div>
+<div class="qz-view">浏览 ${Math.round(nLike * (3 + r() * 6))} 次</div>
+<div class="qz-acts"><span class="on">${SVG.thumb}赞</span><span>${SVG.bubble}评论</span><span>${SVG.xRt}转发</span></div>
+${has || note ? `<div class="qz-box"><div class="qz-likes">${SVG.thumb}<span>${likers.map(esc).join('、')}${nLike > likers.length ? ` 等 ${nLike} 人` : ''}觉得很赞</span></div>${rows.length ? `<div class="qz-cms">${rows.join('')}</div>` : ''}</div>` : ''}
+</div>
+</div>`;
+};
+CSS_MORE += `
+.szc-qz{background:var(--c-bg);}
+.szc-qz .qz-bar{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:linear-gradient(90deg,var(--c-ac),#3fd3ff);color:#fff;}
+.szc-qz .qz-bar b{font-size:16px;color:#fff;}
+.szc-qz .qz-bar span{color:#fff;font-weight:700;}
+.szc-qz .qz-back svg{width:10px;height:17px;}
+.szc-qz .qz-post{background:var(--c-pa);margin:8px 0;padding:14px 16px 12px;}
+.szc-qz .qz-head{display:flex;align-items:center;gap:10px;}
+.szc-qz .qz-av{width:42px;height:42px;border-radius:50%;overflow:hidden;flex:none;display:block;}
+.szc-qz .qz-id{line-height:1.35;min-width:0;}
+.szc-qz .qz-id b{font-size:15px;color:#e8533a;}
+.szc-qz .qz-id small{display:block;font-size:11.5px;color:var(--c-sub);}
+.szc-qz .qz-text{margin:12px 0 8px;font-size:16px;line-height:1.7;}
+.szc-qz .qz-text p+p{margin-top:6px;}
+.szc-qz .qz-view{font-size:11.5px;color:var(--c-sub);}
+.szc-qz .qz-acts{display:flex;justify-content:flex-end;gap:20px;padding:8px 0 6px;font-size:13px;color:var(--c-sub);}
+.szc-qz .qz-acts span{display:flex;align-items:center;gap:4px;}
+.szc-qz .qz-acts span.on{color:var(--c-acT);}
+.szc-qz .qz-acts svg{width:16px;height:16px;}
+.szc-qz .qz-box{background:var(--c-cm);border-radius:4px;padding:8px 10px;font-size:13.5px;line-height:1.65;}
+.szc-qz .qz-likes{display:flex;gap:5px;align-items:flex-start;color:var(--c-link);padding-bottom:6px;}
+.szc-qz .qz-likes svg{width:14px;height:14px;margin-top:3px;color:var(--c-acT);}
+.szc-qz .qz-cms{border-top:1px solid var(--c-cline);padding-top:6px;}
+.szc-qz .qz-cms p{margin-bottom:4px;}
+.szc-qz .qz-cms b{color:var(--c-link);font-weight:500;}
+`;
+function barcode(seed, n = 46) { const r = rng(seed); let h = ''; for (let i = 0; i < n; i++) h += `<i style="width:${1 + Math.floor(r() * 3)}px;margin-right:${1 + Math.floor(r() * 2)}px"></i>`; return `<span class="k-bar">${h}</span>`; }
+function photoBox(K, cls) { return K.photo ? `<span class="${cls}"><img class="szc-photo" src="${esc(K.photo)}" alt=""></span>` : `<span class="${cls} k-ph"><i style="${avColor(K.nm)}">${esc(Array.from(K.nm)[0] || '?')}</i></span>`; }
+CSS_MORE += `
+.szc .k-bar{display:flex;align-items:stretch;height:100%;}
+.szc .k-bar i{display:block;background:var(--c-tx);flex:none;}
+.szc .k-ph{display:block;}
+.szc .k-ph i{display:flex;width:100%;height:100%;align-items:center;justify-content:center;font-style:normal;font-size:64px;font-weight:600;}
+`;
+
+MORE.polaroid = K => {
+    const { ex, note, nm } = K;
+    const fs = fz(ex.text, 19, 14, 40, 22);
+    return `<div class="szc szc-pl"><div class="pl-frame">
+<i class="pl-tape"></i>
+${photoBox(K, 'pl-photo')}
+<div class="pl-text k-text" style="font-size:${fs}px">${paras(ex.text)}</div>
+${note ? `<div class="pl-note">${esc(note)}</div>` : ''}
+<div class="pl-sign">${esc(nm)} · ${fmt(ex.saidAt, 'dot')}</div>
+</div></div>`;
+};
+CSS_MORE += `
+.szc-pl{background:var(--c-bg);padding:34px 26px 30px;}
+.szc-pl .pl-frame{position:relative;background:var(--c-pa);padding:14px 14px 18px;box-shadow:0 6px 18px rgba(0,0,0,.13),0 1px 3px rgba(0,0,0,.08);transform:rotate(-1.2deg);}
+.szc-pl .pl-tape{position:absolute;left:50%;top:-12px;width:92px;height:24px;margin-left:-46px;background:var(--c-ac);opacity:.55;transform:rotate(2deg);}
+.szc-pl .pl-photo{display:block;width:100%;height:280px;overflow:hidden;background:#222;}
+.szc-pl .pl-photo img{filter:saturate(.92) contrast(.98);}
+.szc-pl .pl-text{margin-top:14px;padding:0 4px;font-family:${F_HAND};line-height:1.7;color:var(--c-tx);}
+.szc-pl .pl-text p+p{margin-top:4px;}
+.szc-pl .pl-note{margin-top:8px;padding:0 4px;font-family:${F_HAND};font-size:13.5px;color:var(--c-sub);}
+.szc-pl .pl-sign{margin-top:10px;text-align:right;font-family:${F_HAND};font-size:13px;color:var(--c-sub);}
+`;
+
+MORE.ticket = K => {
+    const { ex, r, note, book, ch, nm } = K;
+    const d = new Date(ex.saidAt);
+    const row = 3 + (hash(ex.id) % 12), seat = 1 + (hash(ex.id + 's') % 24);
+    const no = String(hash(ex.id + 'no')).padStart(10, '0').slice(0, 10);
+    return `<div class="szc szc-tk"><div class="tk-card">
+<div class="tk-main">
+<div class="tk-top"><span>ADMIT ONE</span><span>电影票 · CINEMA</span></div>
+<div class="tk-title">${esc(book)}</div>
+<div class="tk-sub k-text" style="font-size:${fz(ex.text, 15.5, 12.5, 60, 28)}px">“${esc(String(ex.text).replace(/\s*\n+\s*/g, ' '))}”</div>
+${note ? `<div class="tk-note">${esc(note)}</div>` : ''}
+<div class="tk-grid">
+<div><small>影厅 HALL</small><b>${ch ? esc(ch) : (1 + (hash(ex.id) % 9)) + '号厅'}</b></div>
+<div><small>座位 SEAT</small><b>${row}排${seat}座</b></div>
+<div><small>日期 DATE</small><b>${fmt(ex.saidAt, 'dot')}</b></div>
+<div><small>场次 TIME</small><b>${pad(d.getHours())}:${pad(d.getMinutes())}</b></div>
+<div><small>主演 STARRING</small><b>${esc(nm)}</b></div>
+<div><small>票价 PRICE</small><b>¥${(35 + Math.floor(r() * 50))}.00</b></div>
+</div>
+</div>
+<div class="tk-cut"></div>
+<div class="tk-stub"><div class="tk-bc">${barcode(ex.id, 40)}</div><div class="tk-no"><span>NO.${no}</span><span>副券 · 检票后有效</span></div></div>
+</div></div>`;
+};
+CSS_MORE += `
+.szc-tk{background:var(--c-bg);padding:30px 22px;}
+.szc-tk .tk-card{background:var(--c-pa);border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.09);overflow:hidden;}
+.szc-tk .tk-main{padding:18px 20px 16px;border-top:6px solid var(--c-ac);}
+.szc-tk .tk-top{display:flex;justify-content:space-between;font-size:10.5px;letter-spacing:2px;color:var(--c-acT);font-weight:700;}
+.szc-tk .tk-title{margin-top:12px;font-family:${F_SERIF};font-size:24px;font-weight:800;line-height:1.3;}
+.szc-tk .tk-sub{margin-top:8px;font-family:${F_SERIF};line-height:1.7;color:var(--c-tx2);}
+.szc-tk .tk-note{margin-top:8px;font-size:12.5px;color:var(--c-sub);}
+.szc-tk .tk-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin-top:16px;padding-top:12px;border-top:1px solid var(--c-line);}
+.szc-tk .tk-grid small{display:block;font-size:9.5px;letter-spacing:1px;color:var(--c-sub);}
+.szc-tk .tk-grid b{font-size:14px;font-weight:700;}
+.szc-tk .tk-cut{position:relative;height:0;border-top:2px dashed var(--c-line2);margin:0 16px;}
+.szc-tk .tk-cut::before,.szc-tk .tk-cut::after{content:"";position:absolute;top:-12px;width:22px;height:22px;border-radius:50%;background:var(--c-bg);}
+.szc-tk .tk-cut::before{left:-28px;}
+.szc-tk .tk-cut::after{right:-28px;}
+.szc-tk .tk-stub{display:flex;align-items:center;gap:14px;padding:14px 20px 16px;}
+.szc-tk .tk-bc{height:44px;flex:1;min-width:0;overflow:hidden;}
+.szc-tk .tk-no{flex:none;display:flex;flex-direction:column;gap:2px;font-size:10.5px;color:var(--c-sub);font-family:${F_MONO};white-space:nowrap;text-align:right;}
+`;
+
+MORE.bookmark = K => {
+    const { ex, note, book, nm } = K;
+    return `<div class="szc szc-bm"><div class="bm-wrap">
+<i class="bm-cord"></i><i class="bm-tassel"></i>
+<div class="bm-strip">
+<i class="bm-hole"></i>
+<div class="bm-orn">❦</div>
+<div class="bm-text k-text" style="font-size:${fz(ex.text, 16, 12, 60, 28)}px">${paras(ex.text)}</div>
+${note ? `<div class="bm-note">${esc(note)}</div>` : ''}
+<div class="bm-line"></div>
+<div class="bm-sign">${esc(nm)}</div>
+<div class="bm-book">《${esc(book)}》· ${fmt(ex.saidAt, 'dot')}</div>
+</div></div></div>`;
+};
+CSS_MORE += `
+.szc-bm{background:var(--c-bg);padding:30px 0 34px;}
+.szc-bm .bm-wrap{position:relative;width:210px;margin:0 auto;padding-top:64px;}
+.szc-bm .bm-strip{position:relative;background:var(--c-pa);border-radius:8px 8px 3px 3px;padding:40px 20px 22px;box-shadow:0 5px 16px rgba(0,0,0,.1);border-top:8px solid var(--c-ac);text-align:center;}
+.szc-bm .bm-hole{position:absolute;left:50%;top:14px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--c-bg);box-shadow:inset 0 1px 2px rgba(0,0,0,.2);}
+.szc-bm .bm-cord{position:absolute;left:50%;top:6px;width:2px;height:80px;margin-left:-1px;background:var(--c-ac);}
+.szc-bm .bm-tassel{position:absolute;left:50%;top:-6px;width:14px;height:44px;margin-left:-7px;border-radius:6px 6px 3px 3px;background:repeating-linear-gradient(90deg,var(--c-ac) 0 2px,var(--c-ac70) 2px 3px);}
+.szc-bm .bm-orn{color:var(--c-acT);font-size:18px;margin-bottom:10px;}
+.szc-bm .bm-text{font-family:${F_HAND};line-height:1.85;text-align:left;}
+.szc-bm .bm-text p+p{margin-top:6px;}
+.szc-bm .bm-note{margin-top:10px;font-size:12px;color:var(--c-sub);text-align:left;font-family:${F_HAND};}
+.szc-bm .bm-line{width:40px;height:1px;background:var(--c-ac);margin:16px auto 10px;}
+.szc-bm .bm-sign{font-family:${F_HAND};font-size:14px;}
+.szc-bm .bm-book{margin-top:3px;font-size:10.5px;color:var(--c-sub);letter-spacing:.5px;}
+`;
+
+MORE.postcard = K => {
+    const { ex, note, book, nm, un } = K;
+    const city = REGIONS[hash(ex.id) % REGIONS.length];
+    const zip = String(100000 + hash(ex.id + 'z') % 899999);
+    return `<div class="szc szc-pc"><div class="pc-card">
+<div class="pc-front">${photoBox(K, 'pc-photo')}<span class="pc-cap">Greetings from 《${esc(book)}》</span></div>
+<div class="pc-back">
+<div class="pc-head"><div class="pc-zip">${Array.from(zip).map(x => `<i>${x}</i>`).join('')}</div><div class="pc-stamp"><span>${photoBox(K, 'pc-sp')}<small>80分</small></span></div><div class="pc-mark"><b>${esc(city)}</b><span>${fmt(ex.saidAt, 'dot')}</span><small>${pad(new Date(ex.saidAt).getHours())}</small></div><i class="pc-wave"></i></div>
+<div class="pc-label">POST CARD · 明信片</div>
+<div class="pc-text k-text" style="font-size:${fz(ex.text, 16.5, 13, 60, 30)}px"><p class="pc-to">亲爱的${esc(un)}：</p>${paras(ex.text)}${note ? `<p class="pc-ps">P.S. ${esc(note)}</p>` : ''}</div>
+<div class="pc-from">—— ${esc(nm)}<br><small>${fmt(ex.saidAt, 'cn')}</small></div>
+</div>
+</div></div>`;
+};
+CSS_MORE += `
+.szc-pc{background:var(--c-bg);padding:24px 16px;}
+.szc-pc .pc-card{background:var(--c-pa);border-radius:4px;box-shadow:0 5px 18px rgba(0,0,0,.12);overflow:hidden;}
+.szc-pc .pc-front{position:relative;margin:10px 10px 0;}
+.szc-pc .pc-photo{display:block;width:100%;height:200px;overflow:hidden;background:#333;}
+.szc-pc .pc-cap{position:absolute;left:10px;bottom:9px;right:10px;font-family:Georgia,${F_SERIF};font-style:italic;font-size:15px;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.55);}
+.szc-pc .pc-back{position:relative;margin-top:10px;padding:14px 16px 18px;border-top:2px dashed var(--c-line2);}
+.szc-pc .pc-head{position:relative;display:flex;align-items:flex-start;justify-content:space-between;height:84px;}
+.szc-pc .pc-zip{display:flex;gap:4px;}
+.szc-pc .pc-zip i{width:19px;height:23px;border:1.5px solid var(--c-ac);font-style:normal;font-size:13px;line-height:20px;text-align:center;color:var(--c-acT);font-family:${F_HAND};}
+.szc-pc .pc-stamp{width:62px;height:76px;padding:5px;background-color:var(--c-pa);background-image:radial-gradient(circle,var(--c-bg) 2.4px,transparent 2.8px);background-size:8px 8px;background-position:-4px -4px;box-shadow:0 1px 3px rgba(0,0,0,.18);}
+.szc-pc .pc-stamp>span{position:relative;display:block;width:100%;height:100%;background:var(--c-pa);padding:3px;}
+.szc-pc .pc-sp{display:block;width:100%;height:100%;overflow:hidden;}
+.szc-pc .pc-sp.k-ph i{font-size:20px;}
+.szc-pc .pc-stamp small{position:absolute;right:4px;bottom:3px;font-size:8px;color:#fff;text-shadow:0 0 2px rgba(0,0,0,.8);}
+.szc-pc .pc-mark{position:absolute;right:46px;top:26px;width:70px;height:70px;border:2px solid var(--c-ac);border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--c-acT);opacity:.75;transform:rotate(-14deg);line-height:1.15;}
+.szc-pc .pc-mark b{font-size:12px;}
+.szc-pc .pc-mark span{font-size:9.5px;border-top:1px solid var(--c-ac);border-bottom:1px solid var(--c-ac);padding:0 2px;}
+.szc-pc .pc-mark small{font-size:9px;}
+.szc-pc .pc-wave{position:absolute;right:112px;top:44px;width:60px;height:22px;background:repeating-linear-gradient(180deg,transparent 0 4px,var(--c-ac45) 4px 5.5px);opacity:.8;}
+.szc-pc .pc-label{font-size:10.5px;letter-spacing:3px;color:var(--c-sub);margin:2px 0 8px;}
+.szc-pc .pc-text{font-family:${F_HAND};line-height:2;background-image:repeating-linear-gradient(180deg,transparent 0,transparent calc(2em - 1px),var(--c-line2) calc(2em - 1px),var(--c-line2) 2em);}
+.szc-pc .pc-text p{text-indent:2em;}
+.szc-pc .pc-text p.pc-to{text-indent:0;}
+.szc-pc .pc-ps{color:var(--c-tx2);}
+.szc-pc .pc-from{margin-top:8px;text-align:right;font-family:${F_HAND};font-size:15px;line-height:1.5;}
+.szc-pc .pc-from small{font-size:12px;color:var(--c-sub);}
+`;
+
+MORE.sticky = K => {
+    const { ex, note, nm } = K;
+    const L = Array.from(String(ex.text)).length;
+    const parts = chunks(ex.text, Math.max(22, Math.ceil(L / 7)));
+    const cols = ['var(--c-pa)', '#dff3e4', '#dde9fb', '#ece4fb', '#ffe8d6', '#e6f4f1'];
+    const notes = parts.map((x, i) => ({ html: `<div class="st-t k-text" style="font-size:${fz(x, 17, 13.5, 30, 14)}px">${esc(x)}</div>`, c: cols[i % cols.length] }));
+    if (note) notes.push({ html: `<div class="st-t" style="font-size:14px">${esc(note)}</div>`, c: '#f1f1ee' });
+    notes.push({ html: `<div class="st-sign"><b>${esc(nm)}</b><small>${fmt(ex.saidAt, 'cnt')}</small></div>`, c: 'var(--c-ac)', sign: true });
+    const colA = [], colB = []; let ha = 0, hb = 0;
+    notes.forEach((n, i) => { const h = n.sign ? 60 : 40 + Array.from(n.html).length * .3; const rot = ((hash(ex.id + i) % 7) - 3) * .6; const el2 = `<div class="st-n${n.sign ? ' sg' : ''}" style="background:${n.c};transform:rotate(${rot}deg)"><i class="st-tp"></i>${n.html}</div>`; if (ha <= hb) { colA.push(el2); ha += h; } else { colB.push(el2); hb += h; } });
+    return `<div class="szc szc-st"><div class="st-wall"><div class="st-col">${colA.join('')}</div><div class="st-col">${colB.join('')}</div></div></div>`;
+};
+CSS_MORE += `
+.szc-st{background:var(--c-bg);background-image:radial-gradient(var(--c-bgline) 1px,transparent 1.2px);background-size:14px 14px;padding:26px 18px 22px;}
+.szc-st .st-wall{display:flex;gap:14px;align-items:flex-start;}
+.szc-st .st-col{flex:1;min-width:0;display:flex;flex-direction:column;gap:16px;}
+.szc-st .st-n{position:relative;padding:18px 13px 14px;min-height:96px;box-shadow:0 3px 8px rgba(0,0,0,.08),0 1px 2px rgba(0,0,0,.06);border-radius:2px 2px 10px 2px;}
+.szc-st .st-tp{position:absolute;left:50%;top:-8px;width:46px;height:16px;margin-left:-23px;background:rgba(255,255,255,.55);box-shadow:0 0 1px rgba(0,0,0,.15);}
+.szc-st .st-t{font-family:${F_HAND};line-height:1.65;color:var(--c-tx);}
+.szc-st .st-n.sg{min-height:0;}
+.szc-st .st-sign b{display:block;font-family:${F_HAND};font-size:17px;}
+.szc-st .st-sign small{font-size:11px;opacity:.75;}
+`;
+function zigzag(w, step = 8, depth = 6) {
+    const top = [], bot = [];
+    for (let x = 0, i = 0; x <= w; x += step / 2, i++) { top.push(`${x}px ${i % 2 ? depth : 0}px`); bot.unshift(`${x}px calc(100% - ${i % 2 ? depth : 0}px)`); }
+    return `polygon(${top.join(',')},${bot.join(',')})`;
+}
+function jagged(seed, w) {
+    const r = rng(seed); const pts = [];
+    for (let x = 0; x < w; x += 9) pts.push(`${x}px ${(r() * 5).toFixed(1)}px`);
+    for (let y = 0; y <= 100; y += 4) pts.push(`calc(100% - ${(r() * 5).toFixed(1)}px) ${y}%`);
+    for (let x = w; x > 0; x -= 9) pts.push(`${x}px calc(100% - ${(r() * 5).toFixed(1)}px)`);
+    for (let y = 100; y >= 0; y -= 4) pts.push(`${(r() * 5).toFixed(1)}px ${y}%`);
+    return `polygon(${pts.join(',')})`;
+}
+const WEEK = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+MORE.receipt = K => {
+    const { ex, note, book, ch, nm } = K;
+    const d = new Date(ex.saidAt);
+    const words = Array.from(String(ex.text).replace(/\s/g, '')).length;
+    const no = String(hash(ex.id + 'r')).padStart(10, '0').slice(0, 10);
+    const row = (a, b) => `<div class="rc-row"><span>${a}</span><span>${b}</span></div>`;
+    return `<div class="szc szc-rc"><div class="rc-sh"><div class="rc-paper" style="clip-path:${zigzag(300)}">
+<div class="rc-h">书 摘 小 票</div>
+<div class="rc-shop">《${esc(book)}》</div>
+<div class="rc-dash"></div>
+${row('收银员', esc(nm))}${row('单　号', no)}${row('日　期', `${fmt(ex.saidAt, 'dot')} ${pad(d.getHours())}:${pad(d.getMinutes())}`)}
+<div class="rc-dash"></div>
+${row('品名', '数量　金额')}
+${row(`摘录 · ${ch ? esc(ch) : '本章'}`, '×1　¥5.20')}
+<div class="rc-text k-text" style="font-size:${fz(ex.text, 14, 12, 120, 60)}px">${paras(ex.text)}</div>
+${row(`字数 ${words}`, '×1　¥0.00')}
+${row('心动', '×1　¥13.14')}
+<div class="rc-dash"></div>
+<div class="rc-row rc-total"><span>合计</span><span>¥18.34</span></div>
+${row('支付方式', '心跳')}${row('找　零', '¥0.00')}
+${note ? `<div class="rc-dash"></div><div class="rc-note">备注：${esc(note)}</div>` : ''}
+<div class="rc-dash"></div>
+<div class="rc-bc">${barcode(ex.id + 'r', 44)}</div>
+<div class="rc-no">${no}</div>
+<div class="rc-bye">谢谢惠顾 · 欢迎再次心动</div>
+</div></div></div>`;
+};
+CSS_MORE += `
+.szc-rc{background:var(--c-bg);padding:28px 0 30px;}
+.szc-rc .rc-sh{width:300px;margin:0 auto;filter:drop-shadow(0 3px 6px rgba(0,0,0,.12));}
+.szc-rc .rc-paper{background:var(--c-pa);padding:26px 20px 26px;font-family:${F_MONO};font-size:12.5px;line-height:1.7;color:var(--c-tx);}
+.szc-rc .rc-h{text-align:center;font-size:19px;font-weight:700;letter-spacing:2px;}
+.szc-rc .rc-shop{text-align:center;font-size:12px;color:var(--c-sub);margin-top:2px;}
+.szc-rc .rc-dash{border-top:1.5px dashed var(--c-sub);margin:9px 0;}
+.szc-rc .rc-row{display:flex;justify-content:space-between;gap:10px;}
+.szc-rc .rc-row span:first-child{min-width:0;}
+.szc-rc .rc-row span:last-child{flex:none;}
+.szc-rc .rc-text{margin:6px 0 8px;padding:7px 9px;border:1px dashed var(--c-line2);line-height:1.75;}
+.szc-rc .rc-text p+p{margin-top:4px;}
+.szc-rc .rc-total{font-size:15px;font-weight:700;}
+.szc-rc .rc-note{font-size:12px;color:var(--c-tx2);}
+.szc-rc .rc-bc{height:50px;display:flex;justify-content:center;margin-top:4px;}
+.szc-rc .rc-no{text-align:center;font-size:11px;letter-spacing:3px;}
+.szc-rc .rc-bye{text-align:center;font-size:11.5px;color:var(--c-sub);margin-top:8px;}
+`;
+
+MORE.vinyl = K => {
+    const { ex, note, book, nm } = K;
+    const L = Array.from(String(ex.text)).length;
+    const tr = chunks(ex.text, Math.max(28, Math.ceil(L / 8)));
+    const dur = x => { const s = 60 + Array.from(x).length * 4; return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+    const y = new Date(ex.saidAt).getFullYear();
+    return `<div class="szc szc-vn">
+<div class="vn-stage"><div class="vn-rec"><span class="vn-lab"><b>SIDE A</b><small>${esc(Array.from(nm).slice(0, 6).join(''))}</small></span><i class="vn-hole"></i></div>
+<div class="vn-sleeve">${photoBox(K, 'vn-photo')}<span class="vn-sa">${esc(nm)}</span><span class="vn-st">${esc(book)}</span></div></div>
+<div class="vn-info"><div class="vn-title">${esc(book)}</div><div class="vn-meta">${esc(nm)} · ${y} · ${tr.length} 首</div></div>
+<div class="vn-side">SIDE A</div>
+<div class="vn-list">${tr.map((x, i) => `<div class="vn-tr"><span class="vn-n">A${i + 1}</span><span class="vn-t k-text">${esc(x)}</span><span class="vn-d">${dur(x)}</span></div>`).join('')}</div>
+${note ? `<div class="vn-note"><b>Liner Notes</b>${esc(note)}</div>` : ''}
+<div class="vn-foot">℗ ${y} ${esc(nm)} · ${fmt(ex.saidAt, 'dot')}</div>
+</div>`;
+};
+CSS_MORE += `
+.szc-vn{background:var(--c-bg);padding:22px 20px 18px;}
+.szc-vn .vn-stage{position:relative;height:244px;}
+.szc-vn .vn-rec{position:absolute;left:84px;top:6px;width:232px;height:232px;border-radius:50%;background:repeating-radial-gradient(circle,#181818 0,#181818 2px,#2a2a2a 2.6px,#181818 3.4px);box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;}
+.szc-vn .vn-lab{width:82px;height:82px;border-radius:50%;background:var(--c-ac);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;line-height:1.2;margin-left:60px;}
+.szc-vn .vn-lab b{font-size:10px;letter-spacing:1px;}
+.szc-vn .vn-lab small{font-size:9px;opacity:.9;}
+.szc-vn .vn-hole{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 26px;border-radius:50%;background:var(--c-bg);}
+.szc-vn .vn-sleeve{position:absolute;left:0;top:0;width:244px;height:244px;box-shadow:0 6px 18px rgba(0,0,0,.22);overflow:hidden;background:#222;}
+.szc-vn .vn-photo{display:block;width:100%;height:100%;}
+.szc-vn .vn-sa{position:absolute;left:12px;top:10px;font-size:11px;letter-spacing:2px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);}
+.szc-vn .vn-st{position:absolute;left:12px;right:12px;bottom:10px;font-family:Georgia,${F_SERIF};font-size:20px;font-weight:700;color:#fff;text-shadow:0 1px 5px rgba(0,0,0,.6);line-height:1.2;}
+.szc-vn .vn-info{margin-top:16px;}
+.szc-vn .vn-title{font-size:20px;font-weight:800;}
+.szc-vn .vn-meta{font-size:12.5px;color:var(--c-sub);margin-top:2px;}
+.szc-vn .vn-side{margin-top:14px;font-size:11px;letter-spacing:3px;color:var(--c-acT);font-weight:700;border-bottom:1.5px solid var(--c-tx);padding-bottom:4px;}
+.szc-vn .vn-tr{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--c-bgline);}
+.szc-vn .vn-n{flex:none;width:22px;font-size:11px;color:var(--c-sub);font-family:${F_MONO};}
+.szc-vn .vn-t{flex:1;min-width:0;font-size:14px;line-height:1.6;}
+.szc-vn .vn-d{flex:none;font-size:11px;color:var(--c-sub);font-family:${F_MONO};}
+.szc-vn .vn-note{margin-top:12px;font-size:12.5px;color:var(--c-tx2);line-height:1.6;}
+.szc-vn .vn-note b{display:block;font-size:10.5px;letter-spacing:2px;color:var(--c-sub);}
+.szc-vn .vn-foot{margin-top:12px;font-size:10.5px;color:var(--c-sub);}
+`;
+
+MORE.news = K => {
+    const { ex, note, ch, nm, d } = K;
+    const lines = plines(ex.text);
+    const first = String(lines[0] || '').split(/(?<=[。！？!?…])/)[0] || '';
+    const head = Array.from(first).length > 24 ? Array.from(first).slice(0, 22).join('') + '……' : first.replace(/[。]$/, '');
+    const L = Array.from(String(ex.text)).length;
+    const issue = 1000 + (hash(ex.id) % 9000);
+    return `<div class="szc szc-nw"><div class="nw-paper" style="clip-path:${jagged(ex.id, 330)}">
+<div class="nw-mast">书摘日报</div>
+<div class="nw-date"><span>${fmt(ex.saidAt, 'cn')} ${WEEK[d.getDay()]}</span><span>第 ${issue} 期</span><span>今日 4 版</span></div>
+<div class="nw-col"><b>副刊</b><span>${ch ? esc(ch) : '文艺 · 摘录'}</span></div>
+<div class="nw-head">${esc(head)}</div>
+<div class="nw-by">本报记者　${esc(nm)}</div>
+${K.photo ? `<div class="nw-photo"><img class="szc-photo" src="${esc(K.photo)}" alt=""></div><div class="nw-cap">▲ 图为${esc(nm)}。</div>` : ''}
+<div class="nw-body k-text${L > 150 ? ' two' : ''}${L > 60 ? ' dc' : ''}" style="font-size:${fz(ex.text, 15, 13, 200, 80)}px">${paras(ex.text)}</div>
+${note ? `<div class="nw-ed"><b>编者按</b>${esc(note)}</div>` : ''}
+<div class="nw-foot">— 剪自《书摘日报》${fmt(ex.savedAt || ex.saidAt, 'dot')} —</div>
+</div></div>`;
+};
+CSS_MORE += `
+.szc-nw{background:var(--c-bg);padding:22px 12px;}
+.szc-nw .nw-paper{background:var(--c-pa);padding:20px 22px 22px;font-family:${F_SERIF};color:var(--c-tx);transform:rotate(-.6deg);}
+.szc-nw .nw-mast{text-align:center;font-size:36px;font-weight:900;letter-spacing:8px;line-height:1.2;padding-bottom:6px;border-bottom:3px double var(--c-ac);}
+.szc-nw .nw-date{display:flex;justify-content:space-between;font-size:10.5px;color:var(--c-sub);padding:4px 0;border-bottom:1px solid var(--c-ac);}
+.szc-nw .nw-col{display:flex;align-items:center;gap:8px;margin:12px 0 8px;font-size:12px;}
+.szc-nw .nw-col b{background:var(--c-ac);color:var(--c-pa);padding:1px 8px;font-weight:700;}
+.szc-nw .nw-col span{color:var(--c-sub);}
+.szc-nw .nw-head{font-size:22px;font-weight:900;line-height:1.35;}
+.szc-nw .nw-by{font-size:12px;color:var(--c-sub);margin:6px 0 10px;}
+.szc-nw .nw-photo{height:160px;overflow:hidden;filter:grayscale(1) contrast(1.05);}
+.szc-nw .nw-cap{font-size:11px;color:var(--c-sub);margin:4px 0 10px;}
+.szc-nw .nw-body{line-height:1.8;text-align:left;}
+.szc-nw .nw-body.two{column-count:2;column-gap:16px;column-rule:1px solid var(--c-line2);}
+.szc-nw .nw-body p{text-indent:2em;margin-bottom:4px;}
+.szc-nw .nw-body.dc p:first-child{text-indent:0;}
+.szc-nw .nw-body.dc p:first-child::first-letter{float:left;font-size:2.6em;line-height:1;font-weight:900;margin:2px 5px 0 0;}
+.szc-nw .nw-ed{margin-top:12px;padding:8px 10px;border:1px solid var(--c-line2);font-size:12.5px;line-height:1.6;}
+.szc-nw .nw-ed b{margin-right:6px;}
+.szc-nw .nw-foot{margin-top:14px;text-align:center;font-size:10.5px;color:var(--c-sub);letter-spacing:1px;}
+`;
+
+MORE.playlist = K => {
+    const { ex, r, note, book, nm, avS } = K;
+    const L = Array.from(String(ex.text)).length;
+    const tr = chunks(ex.text, Math.max(26, Math.ceil(L / 8)));
+    const short = Array.from(String(tr[0] || '').replace(/[“”「」"]/g, '')).slice(0, 26).join('') + (Array.from(tr[0] || '').length > 26 ? '…' : '');
+    const plays = 2000 + r() * 400000;
+    return `<div class="szc szc-pls">
+<div class="pls-top">
+<div class="pls-cover">${photoBox(K, 'pls-photo')}<span class="pls-cq">${esc(short)}</span><span class="pls-play">${SVG.play}${kNum(plays)}</span></div>
+<div class="pls-info"><div class="pls-title">${esc(nm)}的歌单｜${esc(book)}</div><div class="pls-by">${cAv(nm, avS, 'pls-av')}<span>${esc(nm)}</span></div><div class="pls-desc">${note ? esc(note) : fmt(ex.saidAt, 'cn') + ' 收藏的一句话'}</div></div>
+</div>
+<div class="pls-all"><span class="pls-pi">${SVG.play}</span><b>播放全部</b><small>(${tr.length})</small></div>
+<div class="pls-list">${tr.map((x, i) => `<div class="pls-tr"><span class="pls-n">${i + 1}</span><div class="pls-t"><b class="k-text">${esc(x)}</b><small>${esc(nm)} - ${esc(book)}</small></div></div>`).join('')}</div>
+</div>`;
+};
+CSS_MORE += `
+.szc-pls{background:var(--c-pa);}
+.szc-pls .pls-top{display:flex;gap:14px;padding:18px 16px 14px;background:linear-gradient(180deg,var(--c-ac25),var(--c-pa));}
+.szc-pls .pls-cover{position:relative;flex:none;width:132px;height:132px;border-radius:10px;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,.18);}
+.szc-pls .pls-photo{display:block;width:100%;height:100%;}
+.szc-pls .pls-photo.k-ph i{font-size:42px;}
+.szc-pls .pls-cq{position:absolute;left:0;right:0;bottom:0;padding:22px 8px 8px;background:linear-gradient(180deg,transparent,rgba(0,0,0,.6));color:#fff;font-size:12px;line-height:1.4;font-weight:600;}
+.szc-pls .pls-play{position:absolute;right:6px;top:5px;display:flex;align-items:center;gap:3px;font-size:10.5px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);}
+.szc-pls .pls-play svg{width:8px;height:9px;}
+.szc-pls .pls-info{flex:1;min-width:0;}
+.szc-pls .pls-title{font-size:17px;font-weight:700;line-height:1.4;}
+.szc-pls .pls-by{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12.5px;color:var(--c-tx2);}
+.szc-pls .pls-av{width:22px;height:22px;border-radius:50%;overflow:hidden;flex:none;display:block;}
+.szc-pls .pls-av i{font-size:10px;}
+.szc-pls .pls-desc{margin-top:10px;font-size:12px;color:var(--c-sub);line-height:1.5;}
+.szc-pls .pls-all{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--c-line);}
+.szc-pls .pls-pi{width:24px;height:24px;border-radius:50%;background:var(--c-ac);color:#fff;display:flex;align-items:center;justify-content:center;}
+.szc-pls .pls-pi svg{width:9px;height:10px;margin-left:2px;}
+.szc-pls .pls-all b{font-size:15px;}
+.szc-pls .pls-all small{font-size:12px;color:var(--c-sub);}
+.szc-pls .pls-list{padding:4px 16px 14px;}
+.szc-pls .pls-tr{display:flex;gap:12px;align-items:center;padding:9px 0;}
+.szc-pls .pls-n{flex:none;width:18px;text-align:center;font-size:14px;color:var(--c-sub);}
+.szc-pls .pls-t{flex:1;min-width:0;}
+.szc-pls .pls-t b{display:block;font-size:14.5px;font-weight:500;line-height:1.5;}
+.szc-pls .pls-t small{display:block;font-size:11.5px;color:var(--c-sub);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+`;
+/* MORE-TPL-END */
 
 /* 卡片样式：预览注入到页面，导出时原样嵌进 SVG */
 const CARD_CSS = `
@@ -1456,7 +2448,7 @@ const CARD_CSS = `
 .szc-cu .cu-ct{font-size:14px;line-height:1.6;margin-top:3px;color:var(--c-tx);}
 .szc-cu .cu-rs{margin-top:6px;padding:2px 0 2px 10px;border-left:2px solid var(--c-ac25);font-size:13px;line-height:1.6;color:var(--c-tx2);}
 .szc-cu .cu-rs b{font-weight:600;}
-`;
+` + CSS_MORE;
 function injectCardCss() {
     if (document.getElementById('sz-card-css')) return;
     const st = document.createElement('style'); st.id = 'sz-card-css'; st.textContent = CARD_CSS; document.head.appendChild(st);
@@ -1509,7 +2501,7 @@ async function cardToPng(ex, tplId, out = {}) {
         await Promise.all(Array.from(card.querySelectorAll('img')).map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
         try { await document.fonts.ready; } catch (e) { /* */ }
         const h = Math.ceil(card.getBoundingClientRect().height);
-        const stack = getComputedStyle(card.querySelector('.ht-text,.jj-text,.x-text,.nt-body,.bk-text,.wy-ct,.pq-text,.xh-desc,.wd-text,.mv-subs,.lt-lines,.db-ab,.db-ub,.cu-text') || card).fontFamily;
+        const stack = getComputedStyle(card.querySelector('.ht-text,.jj-text,.x-text,.nt-body,.bk-text,.wy-ct,.pq-text,.xh-desc,.wd-text,.mv-subs,.lt-lines,.db-ab,.db-ub,.cu-text,.k-text') || card).fontFamily;
         const fonts = await fontFaceCss(stack);
         const xhtml = new XMLSerializer().serializeToString(card);
         out.sig = tplId + ':' + hash(xhtml).toString(36) + ':' + xhtml.length;
@@ -1637,7 +2629,7 @@ ${tplGridHtml(cur)}
 <div class="sz-pick-name"></div>
 <div class="sz-preview sz-pick-prev"><div class="sz-preview-in"></div></div>
 <div class="sz-modal-foot"><button class="sz-btn" data-pk="cancel" type="button">取消</button><button class="sz-btn sz-btn-primary" data-pk="ok" type="button">${ICON.img}生成图片</button></div>`, {
-        mount: box => setTimeout(() => prev(box), 30),
+        mount: box => setTimeout(() => { prev(box); const g = box.querySelector('.sz-tpls'), on = g?.querySelector('.sz-tpl.on'); if (g && on) g.scrollTop = Math.max(0, on.offsetTop - g.offsetTop - 70); }, 30),
         click: (x, done) => {
             const box = x.closest('.sz-pick');
             if (x.dataset.pk === 'tpl') { cur = x.dataset.t; box.querySelectorAll('.sz-tpl').forEach(b => b.classList.toggle('on', b === x)); prev(box); }
@@ -2016,7 +3008,7 @@ function renderComments() {
     const data = ex.comments?.[V.voice]; const list = data?.list || [];
     p.querySelector('.sz-cm-status').innerHTML = busy ? `<i class="sz-spin"></i>${esc(busy)}` : (list.length ? `${list.length} 条 · ${fmt(data.at, 'md')} 生成` : `还没有${VOICES[V.voice]}评论`);
     p.querySelector('.sz-cm-status').classList.toggle('busy', !!busy);
-    p.querySelector('.sz-cm-list').innerHTML = list.map(c => `<div class="sz-cm"><div class="sz-cm-h"><b>${esc(c.nick)}</b>${c.author ? '<em>作者</em>' : ''}${c.tag && V.voice === 'jj' ? `<span class="sz-cm-tag">${esc(c.tag)}</span>` : ''}<span class="sz-grow"></span><small>♡ ${c.likes}</small></div><div class="sz-cm-t">${esc(c.text)}</div>${c.replies.map(r => `<div class="sz-cm-r"><b>${esc(r.nick)}</b>${r.author ? '<em>作者</em>' : ''}：${esc(r.text)}</div>`).join('')}</div>`).join('');
+    p.querySelector('.sz-cm-list').innerHTML = list.map(c => `<div class="sz-cm"><div class="sz-cm-h"><b>${esc(c.nick)}</b>${c.author ? `<em>${c.self ? '角色自评' : '作者'}</em>` : ''}${c.tag && V.voice === 'jj' ? `<span class="sz-cm-tag">${esc(c.tag)}</span>` : ''}<span class="sz-grow"></span><small>♡ ${c.likes}</small></div><div class="sz-cm-t">${esc(c.text)}</div>${c.replies.map(r => `<div class="sz-cm-r"><b>${esc(r.nick)}</b>${r.author ? '<em>作者</em>' : ''}：${esc(r.text)}</div>`).join('')}</div>`).join('');
     const g = p.querySelector('.sz-gen'); g.disabled = !!busy;
     g.querySelector('span').textContent = busy ? '生成中…' : (list.length ? `重新生成${VOICES[V.voice]}评论` : `生成${VOICES[V.voice]}评论`);
     g.classList.toggle('sz-btn-primary', !list.length);

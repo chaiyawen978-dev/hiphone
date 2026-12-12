@@ -334,7 +334,7 @@
 .sz-imgt-i { display: flex; align-items: center; justify-content: center; height: 128px; border-radius: 10px; overflow: hidden; border: 1px solid var(--sz-line); background: #f3f4f6; font-size: 11px; color: var(--sz-sub); }
 .sz-imgt-i img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; }
 .sz-imgt small { font-size: 11px; color: #6b7078; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sz-pick .sz-tpls { margin-bottom: 6px; }
+.sz-pick .sz-tpls { margin-bottom: 6px; max-height: 236px; overflow-y: auto; overscroll-behavior: contain; padding: 1px; }
 .sz-pick-name { font-size: 12px; color: var(--sz-sub); margin: 2px 0 8px; }
 .sz-pick-prev { max-height: 340px; overflow: hidden; }
 .sz-voices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 6px; }
