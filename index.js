@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.2：模板里的头像 / 封面 / 照片都能自己调大小、图内缩放、拖动位置（详情页预览下方「调整图片」，按模板保存，导出同样生效）；黑胶唱片露出完整标签和中心孔、曲目直接用原文；书架文件夹改成纯 iOS 蓝色文件夹',
     '书摘本首页改成「书架」：按角色自动分成文件夹（仿 iOS 文件 App），可切换网格 / 列表、按最近 / 名称 / 数量排序；点文件夹看该角色的摘录，「全部」看所有',
     '新增 19 个图片模板：AO3 作品页、LOFTER、番茄/起点段评、Kindle 标注、微信聊天、iMessage、微博热搜、豆瓣小组、知乎回答、QQ 空间说说、拍立得、票根、书签、明信片、便利贴墙、小票、黑胶唱片封套、报纸剪报、歌单封面',
     '新增 7 种评论口吻：AO3（中英混评 + 角色本人自评）、Lofter、段评、微博、豆瓣、知乎、QQ空间，生成后照旧存进这条书摘',
@@ -1923,13 +1924,13 @@ CSS_MORE += `
 
 MORE.vinyl = K => {
     const { ex, note, book, nm } = K;
-    const L = Array.from(String(ex.text)).length;
-    const tr = chunks(ex.text, Math.max(28, Math.ceil(L / 8)));
+    // 曲目直接用原文：按段落、再在 ”“ / 」「 相接处分开，太长的段落才按句拆
+    const tr = plines(ex.text).flatMap(x => x.split(/(?<=[”」』])\s*(?=[“「『])/)).map(x => x.trim()).filter(Boolean).flatMap(x => Array.from(x).length > 90 ? chunks(x, 60) : [x]);
     const dur = x => { const s = 60 + Array.from(x).length * 4; return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
     const y = new Date(ex.saidAt).getFullYear();
     return `<div class="szc szc-vn">
-<div class="vn-stage"><div class="vn-rec"><span class="vn-lab"><b>SIDE A</b><small>${esc(Array.from(nm).slice(0, 6).join(''))}</small></span><i class="vn-hole"></i></div>
-<div class="vn-sleeve">${photoBox(K, 'vn-photo')}<span class="vn-sa">${esc(nm)}</span><span class="vn-st">${esc(book)}</span></div></div>
+<div class="vn-stage"><div class="vn-pack" data-szbox="1"><div class="vn-rec"><span class="vn-lab"><b>SIDE A</b><small>${esc(Array.from(nm).slice(0, 6).join(''))}</small></span><i class="vn-hole"></i></div>
+<div class="vn-sleeve">${photoBox(K, 'vn-photo')}<span class="vn-st">${esc(book)}</span></div></div></div>
 <div class="vn-info"><div class="vn-title">${esc(book)}</div><div class="vn-meta">${esc(nm)} · ${y} · ${tr.length} 首</div></div>
 <div class="vn-side">SIDE A</div>
 <div class="vn-list">${tr.map((x, i) => `<div class="vn-tr"><span class="vn-n">A${i + 1}</span><span class="vn-t k-text">${esc(x)}</span><span class="vn-d">${dur(x)}</span></div>`).join('')}</div>
@@ -1939,16 +1940,16 @@ ${note ? `<div class="vn-note"><b>Liner Notes</b>${esc(note)}</div>` : ''}
 };
 CSS_MORE += `
 .szc-vn{background:var(--c-bg);padding:22px 20px 18px;}
-.szc-vn .vn-stage{position:relative;height:244px;}
-.szc-vn .vn-rec{position:absolute;left:84px;top:6px;width:232px;height:232px;border-radius:50%;background:repeating-radial-gradient(circle,#181818 0,#181818 2px,#2a2a2a 2.6px,#181818 3.4px);box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;}
-.szc-vn .vn-lab{width:82px;height:82px;border-radius:50%;background:var(--c-ac);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;line-height:1.2;margin-left:60px;}
-.szc-vn .vn-lab b{font-size:10px;letter-spacing:1px;}
-.szc-vn .vn-lab small{font-size:9px;opacity:.9;}
-.szc-vn .vn-hole{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 26px;border-radius:50%;background:var(--c-bg);}
-.szc-vn .vn-sleeve{position:absolute;left:0;top:0;width:244px;height:244px;box-shadow:0 6px 18px rgba(0,0,0,.22);overflow:hidden;background:#222;}
+.szc-vn .vn-stage{position:relative;min-height:204px;display:flex;align-items:center;}
+.szc-vn .vn-pack{position:relative;flex:none;width:176px;height:176px;}
+.szc-vn .vn-rec{position:absolute;left:68.2%;top:50%;width:113.6%;aspect-ratio:1;transform:translateY(-50%);border-radius:50%;background:repeating-radial-gradient(circle,#181818 0,#181818 2px,#2a2a2a 2.6px,#181818 3.4px);box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;}
+.szc-vn .vn-lab{width:37%;aspect-ratio:1;border-radius:50%;background:var(--c-ac);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;line-height:1.25;padding-bottom:14px;box-sizing:border-box;}
+.szc-vn .vn-lab b{font-size:9.5px;letter-spacing:1px;white-space:nowrap;}
+.szc-vn .vn-lab small{font-size:8.5px;opacity:.9;max-width:60px;white-space:nowrap;overflow:hidden;}
+.szc-vn .vn-hole{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--c-bg);box-shadow:inset 0 0 0 1.5px rgba(0,0,0,.25);}
+.szc-vn .vn-sleeve{position:absolute;inset:0;z-index:1;box-shadow:0 6px 18px rgba(0,0,0,.22);overflow:hidden;background:#222;}
 .szc-vn .vn-photo{display:block;width:100%;height:100%;}
-.szc-vn .vn-sa{position:absolute;left:12px;top:10px;font-size:11px;letter-spacing:2px;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);}
-.szc-vn .vn-st{position:absolute;left:12px;right:12px;bottom:10px;font-family:Georgia,${F_SERIF};font-size:20px;font-weight:700;color:#fff;text-shadow:0 1px 5px rgba(0,0,0,.6);line-height:1.2;}
+.szc-vn .vn-st{position:absolute;left:10px;right:10px;bottom:9px;font-family:Georgia,${F_SERIF};font-size:18px;font-weight:700;color:#fff;text-shadow:0 1px 5px rgba(0,0,0,.6);line-height:1.2;}
 .szc-vn .vn-info{margin-top:16px;}
 .szc-vn .vn-title{font-size:20px;font-weight:800;}
 .szc-vn .vn-meta{font-size:12.5px;color:var(--c-sub);margin-top:2px;}
@@ -2498,6 +2499,7 @@ async function cardToPng(ex, tplId, out = {}) {
     const card = host.firstElementChild; card.setAttribute('style', cardStyle(tplId));
     document.body.appendChild(host);
     try {
+        applyImgAdj(card, tplId);
         await inlineImages(card);
         await Promise.all(Array.from(card.querySelectorAll('img')).map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
         try { await document.fonts.ready; } catch (e) { /* */ }
@@ -2620,7 +2622,7 @@ async function pickTemplate(ex) {
         const t = tplOf(cur);
         box.querySelector('.sz-pick-name').textContent = t.name + (t.voice ? (commentsOf(ex, t.voice).length ? ` · 含${VOICES[t.voice]}评论` : ' · 暂无评论') : '');
         const wrap = box.querySelector('.sz-preview'), inner = box.querySelector('.sz-preview-in');
-        inner.innerHTML = renderCard(ex, cur); const card = inner.firstElementChild; card.setAttribute('style', cardStyle(cur));
+        inner.innerHTML = renderCard(ex, cur); const card = inner.firstElementChild; card.setAttribute('style', cardStyle(cur)); applyImgAdj(card, cur);
         const fit = () => { const sc = Math.min(1, (wrap.clientWidth || 300) / CARD_W); inner.style.transform = `scale(${sc})`; inner.style.width = CARD_W + 'px'; wrap.style.height = Math.min(Math.ceil(card.offsetHeight * sc), 340) + 'px'; };
         fit(); card.querySelectorAll('img').forEach(i => i.addEventListener('load', fit));
     };
@@ -2737,7 +2739,7 @@ function shelfGroups() {
     const m = new Map();
     for (const x of CACHE || []) { const k = groupKey(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
     const t = x => x.savedAt || x.saidAt || 0;
-    let g = [...m.entries()].map(([name, list]) => { list.sort((a, b) => t(b) - t(a)); return { name, list, n: list.length, last: t(list[0]), av: name === '未分类' ? '' : folderAvatar(list) }; });
+    let g = [...m.entries()].map(([name, list]) => { list.sort((a, b) => t(b) - t(a)); return { name, list, n: list.length, last: t(list[0]) }; });
     if (V.q) { const q = V.q.toLowerCase(); g = g.map(f => f.name.toLowerCase().includes(q) ? f : { ...f, hit: f.list.filter(x => [x.text, x.note, bookTitle(x), ...(x.tags || [])].join('\n').toLowerCase().includes(q)).length }).filter(f => f.hit !== 0); }
     const so = S().shelfSort;
     g.sort((a, b) => so === 'name' ? a.name.localeCompare(b.name, 'zh-Hans-CN') : so === 'count' ? (b.n - a.n || b.last - a.last) : (b.last - a.last));
@@ -2745,14 +2747,11 @@ function shelfGroups() {
     return g;
 }
 const SHELF_SORT = { recent: '最近', name: '名称', count: '数量' };
-const FOLDER_SVG = '<svg class="sz-fd-svg" viewBox="0 0 120 92" aria-hidden="true"><path d="M8 14a8 8 0 0 1 8-8h28.5a8 8 0 0 1 6.2 2.9L57 16h47a8 8 0 0 1 8 8v4H8z" fill="#9fcdf5"/><rect x="4" y="22" width="112" height="66" rx="9" fill="#b9dcfa"/><path d="M4 31a9 9 0 0 1 9-9h94a9 9 0 0 1 9 9v2H4z" fill="#c9e4fb"/></svg>';
+const FOLDER_SVG = '<svg class="sz-fd-svg" viewBox="0 0 120 92" aria-hidden="true"><path d="M8 14a8 8 0 0 1 8-8h28.5a8 8 0 0 1 6.2 2.9L57 16h47a8 8 0 0 1 8 8v4H8z" fill="#3f97e6"/><rect x="4" y="22" width="112" height="66" rx="9" fill="#5eb0f3"/><path d="M4 31a9 9 0 0 1 9-9h94a9 9 0 0 1 9 9v2H4z" fill="#7cc0f6"/></svg>';
 const ICON_GRID = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>';
 const ICON_LIST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1" fill="currentColor"/><circle cx="4.8" cy="12" r="1" fill="currentColor"/><circle cx="4.8" cy="17.5" r="1" fill="currentColor"/></svg>';
 const ICON_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
-function folderIcon(f, all) {
-    const badge = all ? `<span class="sz-fd-all">${ICON.book}</span>` : `<span class="sz-fd-av sz-av">${avatarInner(f.av, f.name === '未分类' ? '?' : f.name)}</span>`;
-    return `<span class="sz-fd-ic">${FOLDER_SVG}${badge}</span>`;
-}
+function folderIcon() { return `<span class="sz-fd-ic">${FOLDER_SVG}</span>`; }
 function renderShelf(box) {
     const all = CACHE || [];
     const g = shelfGroups(); const grid = S().shelfView !== 'list';
@@ -2929,6 +2928,7 @@ function openDetail(id) { setTimeout(szFixX, 0); setTimeout(szFixX, 450);
     <div class="sz-tpl-name"></div>
     <div class="sz-tune" hidden></div>
     <div class="sz-preview"><div class="sz-preview-in"></div></div>
+    <div class="sz-ia" hidden></div>
   </section>
   <div class="sz-foot-space"></div>
 </div>
@@ -3060,6 +3060,123 @@ function renderTune() {
         renderTune(); renderPreview();
     });
 }
+/* ---------------- 模板图片调整（大小 / 图内缩放 / 拖动位置，按模板全局保存） ---------------- */
+const IA_NAMES = { 'ht-av': '头像', 'x-av': '头像', 'wy-cover': '封面', 'wy-av': '头像', 'pq-av': '头像', 'xh-cover': '封面图', 'mv-img': '画面', 'db-av': '顶部头像', 'db-aav': '对话头像', 'cu-av': '头像', 'cu-cav': '评论头像', 'pl-photo': '照片', 'pc-photo': '正面照片', 'pc-sp': '邮票', 'vn-photo': '唱片封套', 'nw-photo': '新闻配图', 'pls-photo': '歌单封面' };
+const IA_D = { s: 1, z: 1 };
+function iaSlots(card) {
+    const m = new Map();
+    card.querySelectorAll('img').forEach(img => {
+        const par = img.parentElement; if (!par) return;
+        const el = par !== card && par.children.length === 1 && !par.classList.contains('szc') ? par : img;
+        const key = (el.getAttribute('class') || 'img').split(/\s+/).filter(c => c && c !== 'szc-photo').join('.') || 'img';
+        if (!m.has(key)) m.set(key, { key, els: [] });
+        m.get(key).els.push({ el, img });
+    });
+    const list = [...m.values()]; const seen = {};
+    list.forEach(x => {
+        const parts = x.key.split('.'); let n = IA_NAMES[parts[0]] || (/cover/.test(x.key) ? '封面' : /photo|img/.test(x.key) ? '照片' : '头像');
+        if (parts.length > 1 && IA_NAMES[parts[0]] && list.some(y => y !== x && y.key.split('.')[0] === parts[0])) n += parts.slice(1).some(c => /-r$|-s$|c?av-?r/.test(c)) ? '（回复）' : '（小）';
+        seen[n] = (seen[n] || 0) + 1; if (seen[n] > 1) n += ' ' + seen[n];
+        x.name = n;
+    });
+    return list;
+}
+function iaGet(tplId, key) { const a = (S().imgAdj || {})[tplId]?.[key]; return { ...IA_D, ...(a || {}) }; }
+function iaSet(tplId, key, v) {
+    const s = S(); s.imgAdj = s.imgAdj || {}; const t = s.imgAdj[tplId] = s.imgAdj[tplId] || {};
+    const a = { ...(t[key] || {}), ...v };
+    if (a.s === 1) delete a.s; if (a.z === 1) delete a.z; if (a.x == null || a.y == null) { delete a.x; delete a.y; }
+    if (Object.keys(a).length) t[key] = a; else delete t[key];
+    if (!Object.keys(t).length) delete s.imgAdj[tplId];
+    save();
+}
+function iaInner(img, el, a) {
+    const has = a.x != null && a.y != null;
+    if (a.z !== 1 || has) {
+        const x = has ? a.x : 50, y = has ? a.y : 50;
+        img.style.objectFit = 'cover';
+        if (has) img.style.objectPosition = `${x}% ${y}%`;
+        img.style.transformOrigin = `${x}% ${y}%`;
+        img.style.transform = a.z !== 1 ? `scale(${a.z})` : '';
+        (el === img ? img.parentElement : el).style.overflow = 'hidden';
+    } else { img.style.transform = ''; img.style.transformOrigin = ''; img.style.objectPosition = ''; }
+}
+function applyImgAdj(card, tplId) {
+    if (!card) return [];
+    const slots = iaSlots(card);
+    for (const sl of slots) {
+        const a = iaGet(tplId, sl.key);
+        for (const { el, img } of sl.els) {
+            const box = el.closest('[data-szbox]') || el;
+            if (a.s !== 1 && !box.dataset.iaw) {
+                const w = box.offsetWidth, h = box.offsetHeight;
+                if (w > 2) {
+                    box.dataset.iaw = w;
+                    const nw = Math.min(w * a.s, CARD_W - 16), k = nw / w;
+                    Object.assign(box.style, { width: nw.toFixed(1) + 'px', minWidth: '0', maxWidth: 'none', flex: 'none' });
+                    if (h > 2) box.style.height = (h * k).toFixed(1) + 'px';
+                    const cs = getComputedStyle(box), pd = box.parentElement && getComputedStyle(box.parentElement).display;
+                    if (cs.display === 'block' && /static|relative/.test(cs.position) && !/flex|grid/.test(pd || '')) { box.style.marginLeft = 'auto'; box.style.marginRight = 'auto'; }
+                }
+            }
+            iaInner(img, el, a);
+        }
+    }
+    return slots;
+}
+let IA_SEL = '';
+function renderImgAdj(card) {
+    const p = sheet?.querySelector('.sz-p-detail'); const box = p?.querySelector('.sz-ia'); if (!box) return;
+    if (IA_LIVE) { iaDrag(); return; }
+    const tplId = S().tpl; const slots = card ? iaSlots(card) : [];
+    if (!slots.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    if (!slots.some(x => x.key === IA_SEL)) IA_SEL = slots[0].key;
+    const open = !!V.iaOpen; const a = iaGet(tplId, IA_SEL);
+    const changed = slots.some(x => (S().imgAdj || {})[tplId]?.[x.key]);
+    box.innerHTML = `<button type="button" class="sz-ia-head" data-ia="toggle"><b>调整图片</b><small>${open ? '拖动预览里的图片可调位置' : changed ? '已调整' : '大小 · 缩放 · 位置'}</small><i class="sz-ia-chev${open ? ' on' : ''}">${ICON_CHEV}</i></button>
+${open ? `<div class="sz-ia-body">
+${slots.length > 1 ? `<div class="sz-seg sz-seg-scroll sz-ia-seg">${slots.map(x => `<button type="button" data-ias="${esc(x.key)}" class="${x.key === IA_SEL ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+<div class="sz-tn-row"><span>大小</span><input class="sz-tn-range" type="range" min="40" max="250" step="5" value="${Math.round(a.s * 100)}" data-iar="s"><em class="sz-tn-rv">${Math.round(a.s * 100)}%</em></div>
+<div class="sz-tn-row"><span>图内缩放</span><input class="sz-tn-range" type="range" min="100" max="300" step="5" value="${Math.round(a.z * 100)}" data-iar="z"><em class="sz-tn-rv">${Math.round(a.z * 100)}%</em></div>
+<div class="sz-ia-foot"><span>在上方预览里按住图片拖动，调整显示的部分</span><button type="button" class="sz-tn-reset" data-ia="reset">重置</button></div>
+</div>` : ''}`;
+    box.querySelector('[data-ia="toggle"]').onclick = () => { V.iaOpen = !V.iaOpen; renderImgAdj(sheet.querySelector('.sz-p-detail .sz-preview-in')?.firstElementChild); iaDrag(); };
+    box.querySelectorAll('[data-ias]').forEach(b => b.onclick = () => { IA_SEL = b.dataset.ias; renderImgAdj(card); });
+    box.querySelector('[data-ia="reset"]')?.addEventListener('click', () => { iaSet(tplId, IA_SEL, { s: 1, z: 1, x: null, y: null }); renderPreview(); });
+    box.querySelectorAll('[data-iar]').forEach(rg => {
+        rg.addEventListener('input', () => { rg.parentElement.querySelector('.sz-tn-rv').textContent = rg.value + '%'; iaSet(tplId, IA_SEL, { [rg.dataset.iar]: +rg.value / 100 }); clearTimeout(IA_T); IA_T = setTimeout(() => { IA_LIVE = 1; try { renderPreview(); } finally { IA_LIVE = 0; } }, 30); });
+        rg.addEventListener('change', () => { const sm = box.querySelector('.sz-ia-head small'); if (sm) sm.textContent = '拖动预览里的图片可调位置'; });
+    });
+    iaDrag();
+}
+let IA_T = 0, IA_LIVE = 0;
+function iaDrag() {
+    const p = sheet?.querySelector('.sz-p-detail'); const card = p?.querySelector('.sz-preview-in')?.firstElementChild; if (!card) return;
+    const tplId = S().tpl; const on = !!V.iaOpen;
+    card.classList.toggle('sz-ia-on', on);
+    for (const sl of iaSlots(card)) for (const { el, img } of sl.els) {
+        img.style.touchAction = on ? 'none' : ''; img.style.cursor = on ? 'grab' : '';
+        img.draggable = false;
+        if (img._iaBound) continue; img._iaBound = 1;
+        img.addEventListener('pointerdown', e => {
+            if (!V.iaOpen) return;
+            e.preventDefault(); e.stopPropagation();
+            if (IA_SEL !== sl.key) { IA_SEL = sl.key; renderImgAdj(card); }
+            const a0 = iaGet(tplId, sl.key); const r0 = el.getBoundingClientRect();
+            const sx = e.clientX, sy = e.clientY; let x = a0.x ?? 50, y = a0.y ?? 50; const x0 = x, y0 = y;
+            const den = Math.max(a0.z - 1, .35);
+            try { img.setPointerCapture(e.pointerId); } catch (er) { /* */ }
+            const mv = ev => {
+                x = Math.max(0, Math.min(100, x0 - (ev.clientX - sx) / Math.max(r0.width, 1) * 100 / den));
+                y = Math.max(0, Math.min(100, y0 - (ev.clientY - sy) / Math.max(r0.height, 1) * 100 / den));
+                for (const it of sl.els) iaInner(it.img, it.el, { ...a0, x, y });
+            };
+            const up = () => { img.removeEventListener('pointermove', mv); img.removeEventListener('pointerup', up); img.removeEventListener('pointercancel', up); iaSet(tplId, sl.key, { x: +x.toFixed(1), y: +y.toFixed(1) }); renderImgAdj(card); };
+            img.addEventListener('pointermove', mv); img.addEventListener('pointerup', up); img.addEventListener('pointercancel', up);
+        });
+    }
+}
 function renderComments() {
     const p = sheet?.querySelector('.sz-p-detail'); const ex = curEx(); if (!p || !ex || V.page !== 'detail') return;
     const key = ex.id + ':' + V.voice; const busy = BUSY.get(key);
@@ -3077,6 +3194,7 @@ function renderPreview() {
     const wrap = p.querySelector('.sz-preview'), inner = p.querySelector('.sz-preview-in');
     inner.innerHTML = renderCard(ex, S().tpl, { preview: true });
     const card = inner.firstElementChild; card.setAttribute('style', cardStyle(S().tpl));
+    applyImgAdj(card, S().tpl); renderImgAdj(card);
     const fit = () => {
         const w = wrap.clientWidth || 320; const sc = Math.min(1, w / CARD_W);
         inner.style.transform = `scale(${sc})`; inner.style.width = CARD_W + 'px';
