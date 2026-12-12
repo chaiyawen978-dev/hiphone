@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.6';
+const VERSION = '1.2.7';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.7：导出新增「校园卡片」模板；头像改成手动截取：在裁剪框里用手指拖动图片定位、双指或 +/− 缩放，所见即所得，截取结果自动保存并用在所有模板和书架上',
     '1.2.6：修复书架和文件夹列表在手机上无法往下滑动的问题',
     '1.2.4：书架右上新增「风格」切换：iOS 文件夹（默认）/ 实木书架 / 档案盒 / 唱片架 / 拍立得墙 / 校园卡片',
     '1.2.5：唱片架改为圆形黑胶唱片（头像圆标居中）；书架新增「iOS 相册」风格；导出新增「相册」模板',
@@ -174,6 +175,7 @@ const TPLS = [
     { id: 'vinyl', name: '黑胶唱片封套', short: '黑胶', voice: null, sw: ['#f3efe8', '#1f1f1f'] },
     { id: 'news', name: '报纸剪报', short: '剪报', voice: null, sw: ['#f3eee2', '#2b2b2b'] },
     { id: 'photos', name: 'iOS 相册', short: '相册', voice: null, sw: ['#ffffff', '#007aff'] },
+    { id: 'campus', name: '校园卡片', short: '校园卡', voice: null, sw: ['#f7f8fa', '#9aa1ab'] },
     { id: 'playlist', name: '歌单封面', short: '歌单', voice: null, sw: ['#ffffff', '#e0646c'] },
     { id: 'custom', name: '自定义', short: '自定义', voice: undefined, sw: ['#ffffff', '#7c8db5'] },
 ];
@@ -217,6 +219,7 @@ const TPL_COLORS = {
     receipt: { bg: '#ecebe8', paper: '#ffffff', text: '#2b2b2b', accent: '#555555', sub: '#8c8c8c' },
     vinyl: { bg: '#f3efe8', paper: '#ffffff', text: '#1f1f1f', accent: '#c4553c', sub: '#8d877e' },
     news: { bg: '#e9e6df', paper: '#f4efe2', text: '#1f1d1a', accent: '#2b2b2b', sub: '#77715f' },
+    campus: { bg: '#e9ebef', paper: '#fbfbfc', text: '#2f333a', accent: '#9aa1ab', sub: '#a6abb3' },
     photos: { bg: '#ffffff', paper: '#ffffff', text: '#1c1c1e', accent: '#007aff', sub: '#8e8e93' },
     playlist: { bg: '#ffffff', paper: '#ffffff', text: '#333333', accent: '#e0646c', sub: '#999999' },
     custom: { bg: '#eef0f4', paper: '#ffffff', text: '#22252b', accent: '#7c8db5', sub: '#959aa4', cm: '#f7f8fa' },
@@ -855,12 +858,13 @@ function fullAvatarUrl(ex) {
     try { const c = (ctx().characters || []).find(x => x?.name === ex.charName); if (c?.avatar && c.avatar !== 'none') return '/characters/' + encodeURIComponent(c.avatar); } catch (e) { /* */ }
     return '';
 }
-function bigAvatar(ex) { return ex.charPhoto || fullAvatarUrl(ex) || ex.charAvatar || ''; }
+function avCropOf(x) { const c = (S().avCrop || {})[groupKey(x)]; return c?.url || ''; }
+function bigAvatar(ex) { return avCropOf(ex) || ex.charPhoto || fullAvatarUrl(ex) || ex.charAvatar || ''; }
 const REGIONS = ['江苏', '上海', '浙江', '广东', '北京', '四川', '湖北', '福建', '山东', '重庆'];
 const FRIENDS = ['阿柚', 'Momo', '小林', '周周', '橘子汽水', 'Ray', '芒果布丁', '陈同学'];
 function authorTag(voice) { return ['x', 'pyq', 'xhs', 'weibo', 'qzone', 'ao3'].includes(voice) ? '本人' : voice === 'douban' ? '楼主' : '作者'; }
 function renderCard(ex, tplId, opt = {}) {
-    const avS = ex.charAvatar || fullAvatarUrl(ex); // 旧摘录没存头像时用角色原图
+    const avS = avCropOf(ex) || ex.charAvatar || fullAvatarUrl(ex); // 旧摘录没存头像时用角色原图
     const s = S(); const t = tplOf(tplId); const r = rng(ex.id + t.id);
     const note = s.showNote && ex.note ? ex.note : '';
     const book = bookTitle(ex); const ch = chapLabel(ex); const chE = esc(ch);
@@ -2000,6 +2004,50 @@ CSS_MORE += `
 .szc-ph .ph-bar svg{width:24px;height:24px;display:block;}
 `;
 
+MORE.campus = K => {
+    const { ex, note, nm, book } = K;
+    const no = 'SZ·' + new Date(ex.saidAt).getFullYear() + '·' + String(hash(ex.id) % 10000).padStart(4, '0');
+    const sid = String(2000000 + hash(ex.id + 'sid') % 999999);
+    const seal = `<svg class="cc-seal" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="50" cy="50" r="33" fill="none" stroke="currentColor" stroke-width="1.2"/><path id="ccs" d="M50 50m-39 0a39 39 0 1 1 78 0a39 39 0 1 1-78 0" fill="none"/><text font-size="10" letter-spacing="3" fill="currentColor"><textPath href="#ccs">书摘学院 · 学生事务处 ·</textPath></text><path d="M50 36l11 5v9c0 7-5 12-11 14-6-2-11-7-11-14v-9z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>`;
+    return `<div class="szc szc-cc"><div class="cc-card"><i class="cc-clip"></i>
+<div class="cc-hd"><span class="cc-logo">${ICON_BOOKS}</span><span><b>书 摘 学 院</b><small>SHUZHAI ACADEMY</small></span></div>
+<div class="cc-mid"><span class="cc-pw">${photoBox(K, 'cc-photo').replace('<span ', '<span data-szbox="1" ')}${seal}</span>
+<div class="cc-rows"><div><em>姓名</em><b class="cc-nm">${esc(nm || '角色')}</b></div><div><em>出处</em><span>${esc(book || '书摘')}</span></div><div><em>学号</em><strong>${sid}</strong></div><div><em>日期</em><span>${fmt(ex.saidAt, 'dot')}</span></div></div></div>
+<div class="cc-ex"><div class="cc-lb">摘 录</div><div class="cc-txt k-text" style="font-size:${fz(ex.text, 15, 13, 200, 80)}px">${paras(ex.text)}</div>${note ? `<div class="cc-note">${esc(note)}</div>` : ''}</div>
+<div class="cc-ft"><small>STUDENT ID</small><small>${no}</small><small class="zh">学生证</small></div>
+</div></div>`;
+};
+CSS_MORE += `
+.szc-cc{background:var(--c-bg);padding:34px 16px 20px;}
+.szc-cc .cc-card{position:relative;background:var(--c-pa);border-radius:20px;padding:20px 18px 12px;color:var(--c-tx);box-shadow:0 10px 26px rgba(30,36,48,.12),0 0 0 1px rgba(0,0,0,.04),inset 0 0 0 4px #fff;}
+.szc-cc .cc-clip{position:absolute;top:-16px;left:50%;width:72px;height:20px;margin-left:-36px;border-radius:7px;background:linear-gradient(#f4f5f7,#c8cbd1);box-shadow:0 2px 5px rgba(0,0,0,.16),inset 0 1px 0 #fff;}
+.szc-cc .cc-clip::after{content:'';position:absolute;left:50%;top:17px;width:16px;height:14px;margin-left:-8px;background:linear-gradient(#e6e8eb,#bdc1c8);border-radius:0 0 4px 4px;}
+.szc-cc .cc-hd{display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 0 12px;border-bottom:1px solid #e3e5e9;}
+.szc-cc .cc-logo{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#7d838c;background:#fff;box-shadow:0 0 0 1px #dfe2e6,0 0 0 4px #f4f5f7,0 0 0 5px #e1e3e7;}
+.szc-cc .cc-logo svg{width:19px;height:19px;}
+.szc-cc .cc-hd b{display:block;font-family:${F_SERIF};font-size:20px;letter-spacing:5px;color:#2b2f36;}
+.szc-cc .cc-hd small{display:block;font-family:${F_SERIF};font-size:9px;letter-spacing:2px;color:#a3a8b0;}
+.szc-cc .cc-mid{display:flex;gap:16px;padding:16px 0 12px;}
+.szc-cc .cc-pw{position:relative;flex:none;margin:5px 0 0 5px;}
+.szc-cc .cc-photo{display:block;width:104px;height:134px;border-radius:6px;overflow:hidden;background:#e4e8ee;box-shadow:0 0 0 4px #fff,0 0 0 5px #dcdfe4,0 4px 12px rgba(0,0,0,.1);}
+.szc-cc .cc-photo img{width:100%;height:100%;object-fit:cover;object-position:center 25%;display:block;}
+.szc-cc .cc-seal{position:absolute;right:-22px;bottom:-14px;width:58px;height:58px;color:rgba(130,138,150,.38);transform:rotate(-14deg);}
+.szc-cc .cc-rows{flex:1;min-width:0;display:flex;flex-direction:column;}
+.szc-cc .cc-rows>div{display:flex;align-items:baseline;gap:10px;padding:6px 0;border-bottom:1px dashed #e2e4e8;min-width:0;}
+.szc-cc .cc-rows em{font-style:normal;font-family:${F_SERIF};font-size:12.5px;color:#a6abb3;flex:none;letter-spacing:1px;}
+.szc-cc .cc-rows span,.szc-cc .cc-rows strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:${F_SERIF};font-size:14px;color:#3f444c;}
+.szc-cc .cc-rows strong{letter-spacing:1.5px;font-weight:700;}
+.szc-cc .cc-nm{font-family:${F_SERIF};font-size:24px;font-weight:700;letter-spacing:2px;color:#3a3f47;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.szc-cc .cc-ex{margin:2px 0 12px;padding:12px 14px;border-radius:12px;background:#f4f5f7;box-shadow:inset 0 0 0 1px #e8eaee;}
+.szc-cc .cc-lb{font-family:${F_SERIF};font-size:11px;letter-spacing:4px;color:#a6abb3;margin-bottom:6px;}
+.szc-cc .cc-txt{font-family:${F_SERIF};line-height:1.8;color:#30343b;}
+.szc-cc .cc-txt p+p{margin-top:4px;}
+.szc-cc .cc-note{margin-top:8px;font-size:12px;color:#8a9099;}
+.szc-cc .cc-ft{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #e8eaed;padding-top:9px;}
+.szc-cc .cc-ft small{font-family:${F_SERIF};font-size:9.5px;letter-spacing:2.5px;color:#a8adb5;}
+.szc-cc .cc-ft small.zh{font-size:13px;letter-spacing:4px;}
+`;
+
 MORE.news = K => {
     const { ex, note, ch, nm, d } = K;
     const lines = plines(ex.text);
@@ -2772,7 +2820,7 @@ function filtered() {
     return a;
 }
 function groupKey(x) { return String(x?.charName || '').trim() || '未分类'; }
-function folderAvatar(list) { for (const x of list) { const u = x.charAvatar || fullAvatarUrl(x); if (u) return u; } return ''; }
+function folderAvatar(list) { const c = list[0] && avCropOf(list[0]); if (c) return c; for (const x of list) { const u = x.charAvatar || fullAvatarUrl(x); if (u) return u; } return ''; }
 function shelfGroups() {
     const m = new Map();
     for (const x of CACHE || []) { const k = groupKey(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
@@ -2898,7 +2946,7 @@ function renderList() {
     <div class="sz-item-text">${esc(String(x.text).replace(/\n{2,}/g, '\n'))}</div>
     ${x.note ? `<div class="sz-item-note">${esc(x.note)}</div>` : ''}
     <div class="sz-item-meta">
-      <span class="sz-av sz-av-20">${avatarInner(x.charAvatar, x.charName)}</span>
+      <span class="sz-av sz-av-20">${avatarInner(avCropOf(x) || x.charAvatar, x.charName)}</span>
       <b>${esc(x.charName)}</b><span class="sz-dot">·</span><span>${fmt(x.saidAt, 'md')}</span>
       ${(x.tags || []).slice(0, 2).map(t => `<span class="sz-tag">${esc(t)}</span>`).join('')}
       <span class="sz-grow"></span>
@@ -2988,7 +3036,7 @@ function openDetail(id) { setTimeout(szFixX, 0); setTimeout(szFixX, 450);
 <div class="sz-body">
   <section class="sz-card">
     <div class="sz-meta">
-      <span class="sz-av sz-av-40">${avatarInner(ex.charAvatar, ex.charName)}</span>
+      <span class="sz-av sz-av-40">${avatarInner(avCropOf(ex) || ex.charAvatar, ex.charName)}</span>
       <div><b>${esc(ex.charName)}</b><small>${fmt(ex.saidAt, 'cnt')} 说 · 《${esc(bookTitle(ex))}》${Number.isFinite(ex.mesId) ? ` · #${ex.mesId}` : ''}</small></div>
     </div>
     <textarea class="sz-ta sz-d-text" rows="4"></textarea>
@@ -3208,63 +3256,91 @@ function applyImgAdj(card, tplId) {
                     if (cs.display === 'block' && /static|relative/.test(cs.position) && !/flex|grid/.test(pd || '')) { box.style.marginLeft = 'auto'; box.style.marginRight = 'auto'; }
                 }
             }
-            iaInner(img, el, a);
         }
     }
     return slots;
 }
-let IA_SEL = '';
+/* ---------------- 头像手动截取（裁剪框固定，手指拖动图片定位，双指 / 按钮缩放；按角色保存，所有模板和书架共用） ---------------- */
+const CROP_B = 240, CROP_OUT = 480;
+let CR = null; // { k, img, nw, nh, x, y, z }
+function crClamp(c) {
+    c.z = Math.max(1, Math.min(5, c.z));
+    const sc = CROP_B / Math.min(c.nw, c.nh) * c.z, w = c.nw * sc, h = c.nh * sc;
+    const hx = CROP_B / 2 / w, hy = CROP_B / 2 / h;
+    c.x = Math.max(hx, Math.min(1 - hx, c.x)); c.y = Math.max(hy, Math.min(1 - hy, c.y));
+    return { sc, w, h };
+}
+function crDraw() {
+    const im = sheet?.querySelector('.sz-crop img'); if (!im || !CR) return;
+    const { w, h } = crClamp(CR);
+    im.style.width = w + 'px'; im.style.height = h + 'px';
+    im.style.transform = `translate(${(CROP_B / 2 - CR.x * w).toFixed(2)}px,${(CROP_B / 2 - CR.y * h).toFixed(2)}px)`;
+}
+let CR_T = 0;
+function crSave(now) {
+    clearTimeout(CR_T);
+    const go = () => {
+        if (!CR) return; const c = CR;
+        try {
+            const cv = document.createElement('canvas'); cv.width = cv.height = CROP_OUT;
+            const side = Math.min(c.nw, c.nh) / c.z;
+            cv.getContext('2d').drawImage(c.img, c.x * c.nw - side / 2, c.y * c.nh - side / 2, side, side, 0, 0, CROP_OUT, CROP_OUT);
+            const s = S(); s.avCrop = s.avCrop || {};
+            s.avCrop[c.k] = { url: cv.toDataURL('image/jpeg', .9), x: +c.x.toFixed(4), y: +c.y.toFixed(4), z: +c.z.toFixed(3), src: c.src };
+            save();
+            const sm = sheet?.querySelector('.sz-ia-head small'); if (sm) sm.textContent = '已保存 · 所有模板和书架同步';
+            renderPreview(); crHead();
+        } catch (e) { console.warn('[书摘] 头像截取失败', e); toast('这张头像没法截取（图片跨域？）', 'error'); }
+    };
+    if (now) go(); else CR_T = setTimeout(go, 250);
+}
+function crHead() { const ex = curEx(); const a = sheet?.querySelector('.sz-p-detail .sz-av-40'); if (ex && a) a.innerHTML = avatarInner(avCropOf(ex) || ex.charAvatar, ex.charName); }
 function renderImgAdj(card) {
     const p = sheet?.querySelector('.sz-p-detail'); const box = p?.querySelector('.sz-ia'); if (!box) return;
-    if (IA_LIVE) { iaDrag(); return; }
-    const tplId = S().tpl; const slots = card ? iaSlots(card) : [];
-    if (!slots.length) { box.hidden = true; box.innerHTML = ''; return; }
-    box.hidden = false;
-    if (!slots.some(x => x.key === IA_SEL)) IA_SEL = slots[0].key;
-    const open = !!V.iaOpen; const a = iaGet(tplId, IA_SEL);
-    const changed = slots.some(x => (S().imgAdj || {})[tplId]?.[x.key]);
-    box.innerHTML = `<button type="button" class="sz-ia-head" data-ia="toggle"><b>调整图片</b><small>${open ? '拖动预览里的图片可调位置' : changed ? '已调整' : '大小 · 缩放 · 位置'}</small><i class="sz-ia-chev${open ? ' on' : ''}">${ICON_CHEV}</i></button>
-${open ? `<div class="sz-ia-body">
-${slots.length > 1 ? `<div class="sz-seg sz-seg-scroll sz-ia-seg">${slots.map(x => `<button type="button" data-ias="${esc(x.key)}" class="${x.key === IA_SEL ? 'on' : ''}">${esc(x.name)}</button>`).join('')}</div>` : ''}
-<div class="sz-tn-row"><span>大小</span><input class="sz-tn-range" type="range" min="40" max="250" step="5" value="${Math.round(a.s * 100)}" data-iar="s"><em class="sz-tn-rv">${Math.round(a.s * 100)}%</em></div>
-<div class="sz-tn-row"><span>图内缩放</span><input class="sz-tn-range" type="range" min="100" max="300" step="5" value="${Math.round(a.z * 100)}" data-iar="z"><em class="sz-tn-rv">${Math.round(a.z * 100)}%</em></div>
-<div class="sz-ia-foot"><span>在上方预览里按住图片拖动，调整显示的部分</span><button type="button" class="sz-tn-reset" data-ia="reset">重置</button></div>
-</div>` : ''}`;
-    box.querySelector('[data-ia="toggle"]').onclick = () => { V.iaOpen = !V.iaOpen; renderImgAdj(sheet.querySelector('.sz-p-detail .sz-preview-in')?.firstElementChild); iaDrag(); };
-    box.querySelectorAll('[data-ias]').forEach(b => b.onclick = () => { IA_SEL = b.dataset.ias; renderImgAdj(card); });
-    box.querySelector('[data-ia="reset"]')?.addEventListener('click', () => { iaSet(tplId, IA_SEL, { s: 1, z: 1, x: null, y: null }); renderPreview(); });
-    box.querySelectorAll('[data-iar]').forEach(rg => {
-        rg.addEventListener('input', () => { rg.parentElement.querySelector('.sz-tn-rv').textContent = rg.value + '%'; iaSet(tplId, IA_SEL, { [rg.dataset.iar]: +rg.value / 100 }); clearTimeout(IA_T); IA_T = setTimeout(() => { IA_LIVE = 1; try { renderPreview(); } finally { IA_LIVE = 0; } }, 30); });
-        rg.addEventListener('change', () => { const sm = box.querySelector('.sz-ia-head small'); if (sm) sm.textContent = '拖动预览里的图片可调位置'; });
+    const ex = curEx(); const src = ex ? (fullAvatarUrl(ex) || ex.charPhoto || ex.charAvatar || '') : '';
+    if (!ex || !src) { box.hidden = true; box.innerHTML = ''; CR = null; return; }
+    const k = groupKey(ex); const open = !!V.iaOpen; const saved = (S().avCrop || {})[k];
+    if (box.dataset.k === k && box.dataset.open === String(open) && box.innerHTML) return; // 已在编辑，不打断
+    box.hidden = false; box.dataset.k = k; box.dataset.open = String(open);
+    box.innerHTML = `<button type="button" class="sz-ia-head" data-ia="toggle"><b>截取头像</b><small>${open ? '拖动图片选择要显示的部分' : saved ? '已截取' : '手动选择头像显示区域'}</small><i class="sz-ia-chev${open ? ' on' : ''}">${ICON_CHEV}</i></button>
+${open ? `<div class="sz-ia-body"><div class="sz-crop" style="width:${CROP_B}px;height:${CROP_B}px"><img alt="" draggable="false"><i class="sz-crop-grid"></i></div>
+<div class="sz-crop-bar"><button type="button" class="sz-crop-z" data-cz="-1" aria-label="缩小">−</button><button type="button" class="sz-crop-z" data-cz="1" aria-label="放大">+</button><span class="sz-grow"></span><button type="button" class="sz-tn-reset" data-ia="reset">恢复原图</button></div>
+<div class="sz-ia-foot"><span>单指拖动图片定位，双指捏合或 +/− 缩放。松手自动保存，「${esc(k)}」的所有模板和书架都会用这张截图</span></div></div>` : ''}`;
+    box.querySelector('[data-ia="toggle"]').onclick = () => { V.iaOpen = !V.iaOpen; renderImgAdj(); };
+    if (!open) { CR = null; return; }
+    box.querySelector('[data-ia="reset"]').onclick = () => { const s = S(); if (s.avCrop) delete s.avCrop[k]; save(); CR = null; box.innerHTML = ''; renderPreview(); crHead(); };
+    box.querySelectorAll('[data-cz]').forEach(b => b.onclick = () => { if (!CR) return; CR.z *= +b.dataset.cz > 0 ? 1.15 : 1 / 1.15; crDraw(); crSave(); });
+    const stage = box.querySelector('.sz-crop'), im = stage.querySelector('img');
+    const ld = new Image();
+    ld.onload = () => {
+        const sv = saved && saved.src === src ? saved : null;
+        CR = { k, src, img: ld, nw: ld.naturalWidth, nh: ld.naturalHeight, x: sv ? sv.x : .5, y: sv ? sv.y : (ld.naturalHeight > ld.naturalWidth ? .35 : .5), z: sv ? sv.z : 1 };
+        im.src = src; crDraw();
+    };
+    ld.onerror = () => { stage.classList.add('err'); };
+    ld.src = src;
+    // 手势：只在裁剪框上 touch-action:none（见 CSS），不影响页面滑动
+    const pts = new Map(); let g0 = null;
+    const snap = () => { const a = [...pts.values()]; g0 = { x: CR.x, y: CR.y, z: CR.z, p: a.map(q => ({ ...q })), d: a.length > 1 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0 }; };
+    stage.addEventListener('pointerdown', e => {
+        if (!CR) return; e.preventDefault();
+        try { stage.setPointerCapture(e.pointerId); } catch (er) { /* */ }
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); snap(); stage.classList.add('drag');
     });
-    iaDrag();
-}
-let IA_T = 0, IA_LIVE = 0;
-function iaDrag() {
-    const p = sheet?.querySelector('.sz-p-detail'); const card = p?.querySelector('.sz-preview-in')?.firstElementChild; if (!card) return;
-    const tplId = S().tpl; const on = !!V.iaOpen;
-    card.classList.toggle('sz-ia-on', on);
-    for (const sl of iaSlots(card)) for (const { el, img } of sl.els) {
-        img.style.touchAction = on ? 'none' : ''; img.style.cursor = on ? 'grab' : '';
-        img.draggable = false;
-        if (img._iaBound) continue; img._iaBound = 1;
-        img.addEventListener('pointerdown', e => {
-            if (!V.iaOpen) return;
-            e.preventDefault(); e.stopPropagation();
-            if (IA_SEL !== sl.key) { IA_SEL = sl.key; renderImgAdj(card); }
-            const a0 = iaGet(tplId, sl.key); const r0 = el.getBoundingClientRect();
-            const sx = e.clientX, sy = e.clientY; let x = a0.x ?? 50, y = a0.y ?? 50; const x0 = x, y0 = y;
-            const den = Math.max(a0.z - 1, .35);
-            try { img.setPointerCapture(e.pointerId); } catch (er) { /* */ }
-            const mv = ev => {
-                x = Math.max(0, Math.min(100, x0 - (ev.clientX - sx) / Math.max(r0.width, 1) * 100 / den));
-                y = Math.max(0, Math.min(100, y0 - (ev.clientY - sy) / Math.max(r0.height, 1) * 100 / den));
-                for (const it of sl.els) iaInner(it.img, it.el, { ...a0, x, y });
-            };
-            const up = () => { img.removeEventListener('pointermove', mv); img.removeEventListener('pointerup', up); img.removeEventListener('pointercancel', up); iaSet(tplId, sl.key, { x: +x.toFixed(1), y: +y.toFixed(1) }); renderImgAdj(card); };
-            img.addEventListener('pointermove', mv); img.addEventListener('pointerup', up); img.addEventListener('pointercancel', up);
-        });
-    }
+    stage.addEventListener('pointermove', e => {
+        if (!CR || !pts.has(e.pointerId) || !g0) return;
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const a = [...pts.values()]; const k2 = CROP_B / stage.getBoundingClientRect().width || 1;
+        if (a.length > 1 && g0.d) { CR.z = g0.z * Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) / g0.d; }
+        const cx = a.reduce((m, q) => m + q.x, 0) / a.length, cy = a.reduce((m, q) => m + q.y, 0) / a.length;
+        const c0x = g0.p.reduce((m, q) => m + q.x, 0) / g0.p.length, c0y = g0.p.reduce((m, q) => m + q.y, 0) / g0.p.length;
+        const { w, h } = crClamp({ ...CR });
+        CR.x = g0.x - (cx - c0x) * k2 / w; CR.y = g0.y - (cy - c0y) * k2 / h;
+        crDraw();
+    });
+    const end = e => { if (!pts.delete(e.pointerId)) return; if (pts.size) snap(); else { g0 = null; stage.classList.remove('drag'); crSave(); } };
+    stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+    stage.addEventListener('wheel', e => { if (!CR) return; e.preventDefault(); CR.z *= e.deltaY < 0 ? 1.08 : 1 / 1.08; crDraw(); crSave(); }, { passive: false });
 }
 function renderComments() {
     const p = sheet?.querySelector('.sz-p-detail'); const ex = curEx(); if (!p || !ex || V.page !== 'detail') return;
