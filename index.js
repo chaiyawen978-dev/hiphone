@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.3';
+const VERSION = '1.2.4';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.4：书架右上新增「风格」切换：iOS 文件夹（默认）/ 实木书架 / 档案盒 / 唱片架 / 拍立得墙 / 校园卡片',
     '1.2.3：黑胶唱片改成居中的整张唱片，角色头像做成正中的圆形标签（带白边和中心孔），「调整图片」可调圆标大小、缩放和位置',
     '1.2.2：模板里的头像 / 封面 / 照片都能自己调大小、图内缩放、拖动位置（详情页预览下方「调整图片」，按模板保存，导出同样生效）；黑胶唱片露出完整标签和中心孔、曲目直接用原文；书架文件夹改成纯 iOS 蓝色文件夹',
     '书摘本首页改成「书架」：按角色自动分成文件夹（仿 iOS 文件 App），可切换网格 / 列表、按最近 / 名称 / 数量排序；点文件夹看该角色的摘录，「全部」看所有',
@@ -29,7 +30,7 @@ function S() {
     const all = ctx().extensionSettings;
     if (!all[MODULE] || typeof all[MODULE] !== 'object') all[MODULE] = {};
     const s = all[MODULE];
-    const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'custom', sort: 'new', selBtn: true, lpWhole: false, retry429: true, chapShow: true, chapFmt: '第{n}章', ntTitle: 'none', ntTitleText: '', lastVoice: '', keepImgs: true, shelfView: 'grid', shelfSort: 'recent' };
+    const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'custom', sort: 'new', selBtn: true, lpWhole: false, retry429: true, chapShow: true, chapFmt: '第{n}章', ntTitle: 'none', ntTitleText: '', lastVoice: '', keepImgs: true, shelfView: 'grid', shelfSort: 'recent', shelfStyle: 'ios' };
     for (const k in d) if (s[k] === undefined) s[k] = d[k];
     return s;
 }
@@ -2669,6 +2670,7 @@ function openBook() {
           <button class="sz-shelf-back" data-act="shelf" aria-label="返回书架">${ICON.back}<span>书架</span></button>
           <span class="sz-grow"></span>
           <div class="sz-head-acts">
+            <button class="sz-stylebtn" data-act="shelfstyle" aria-label="风格">风格</button>
             <button class="sz-icon-btn sz-viewmode" data-act="viewmode" aria-label="网格 / 列表"></button>
             <button class="sz-icon-btn sz-selmode" data-act="selmode" aria-label="多选">${ICON.select}</button>
             <button class="sz-icon-btn" data-act="settings" aria-label="设置">${ICON.gear}</button>
@@ -2749,20 +2751,65 @@ const ICON_GRID = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const ICON_LIST = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r="1" fill="currentColor"/><circle cx="4.8" cy="12" r="1" fill="currentColor"/><circle cx="4.8" cy="17.5" r="1" fill="currentColor"/></svg>';
 const ICON_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
 function folderIcon() { return `<span class="sz-fd-ic">${FOLDER_SVG}</span>`; }
+const SHELF_STYLES = { ios: 'iOS 文件夹', wood: '实木书架', archive: '档案盒', record: '唱片架', polaroid: '拍立得墙', campus: '校园卡片' };
+const SPINE_COLORS = ['#c9d6c3', '#d8c9b4', '#b9c9d6', '#d6c2c2', '#cfc6dc', '#e2d6b0', '#bfd3cf', '#d3cbbf'];
+function nameHash(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h; }
+const ICON_BOOKS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v14.5M9 8h4M9 19.5V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v12.5M14.5 7.8l3-.8a1 1 0 0 1 1.2.7l2.8 11"/><path d="M3 20h18"/></svg>';
+function styleFace(f, kind, cls) {
+    if (f.av) return `<span class="${cls}" style="background-image:url('${esc(f.av)}')"></span>`;
+    const inner = kind === 'all' ? ICON_BOOKS : kind === 'un' ? '?' : esc([...f.name][0] || '?');
+    return `<span class="${cls} sz-face-tx">${inner}</span>`;
+}
 function renderShelf(box) {
     const all = CACHE || [];
     const g = shelfGroups(); const grid = S().shelfView !== 'list';
-    const allF = { name: '全部', n: all.length, last: all.reduce((m, x) => Math.max(m, x.savedAt || x.saidAt || 0), 0) };
-    const cell = (f, isAll) => {
-        const day = f.last ? fmt(f.last, 'dot') : '';
-        const sub = `${f.hit ? `${f.hit} 条匹配` : `${f.n} 条`}${day ? ` · ${day}` : ''}`;
-        return grid
-            ? `<button class="sz-fd" data-folder="${isAll ? '*' : esc(f.name)}">${folderIcon(f, isAll)}<b class="sz-fd-name">${esc(f.name)}</b><small class="sz-fd-sub">${f.hit ? `${f.hit} 条匹配` : `${f.n} 条`}</small>${day ? `<small class="sz-fd-sub">${day}</small>` : ''}</button>`
-            : `<button class="sz-fr" data-folder="${isAll ? '*' : esc(f.name)}">${folderIcon(f, isAll)}<span class="sz-fr-main"><b>${esc(f.name)}</b><small>${sub}</small></span><span class="sz-fr-chev">${ICON_CHEV}</span></button>`;
-    };
+    const allF = { name: '全部', n: all.length, list: all, last: all.reduce((m, x) => Math.max(m, x.savedAt || x.saidAt || 0), 0) };
+    const st = SHELF_STYLES[S().shelfStyle] ? S().shelfStyle : 'ios';
     const showAll = !V.q || '全部'.includes(V.q);
     if (!g.length && !showAll) { box.innerHTML = `<div class="sz-empty"><b>没有符合条件的文件夹</b></div>`; return; }
-    box.innerHTML = `<div class="${grid ? 'sz-shelf-grid' : 'sz-shelf-rows'}">${showAll ? cell(allF, true) : ''}${g.map(f => cell(f, false)).join('')}</div>`;
+    const items = [...(showAll ? [[allF, true]] : []), ...g.map(f => [f, false])];
+    if (st === 'ios') {
+        const cell = (f, isAll) => {
+            const day = f.last ? fmt(f.last, 'dot') : '';
+            const sub = `${f.hit ? `${f.hit} 条匹配` : `${f.n} 条`}${day ? ` · ${day}` : ''}`;
+            return grid
+                ? `<button class="sz-fd" data-folder="${isAll ? '*' : esc(f.name)}">${folderIcon(f, isAll)}<b class="sz-fd-name">${esc(f.name)}</b><small class="sz-fd-sub">${f.hit ? `${f.hit} 条匹配` : `${f.n} 条`}</small>${day ? `<small class="sz-fd-sub">${day}</small>` : ''}</button>`
+                : `<button class="sz-fr" data-folder="${isAll ? '*' : esc(f.name)}">${folderIcon(f, isAll)}<span class="sz-fr-main"><b>${esc(f.name)}</b><small>${sub}</small></span><span class="sz-fr-chev">${ICON_CHEV}</span></button>`;
+        };
+        box.innerHTML = `<div class="${grid ? 'sz-shelf-grid' : 'sz-shelf-rows'}">${items.map(([f, a]) => cell(f, a)).join('')}</div>`;
+        return;
+    }
+    const cell = ([f, isAll], i) => {
+        const kind = isAll ? 'all' : f.name === '未分类' ? 'un' : 'char';
+        const F = { ...f, av: kind === 'char' ? folderAvatar(f.list || []) : '' };
+        const key = isAll ? '*' : esc(f.name), nm = esc(f.name);
+        const cnt = f.hit ? `${f.hit} 条匹配` : `${f.n} 条`;
+        const day = f.last ? fmt(f.last, 'dot') : '';
+        const tilt = ((nameHash(f.name) % 7) - 3) * .6;
+        if (st === 'wood') {
+            const c = isAll ? '#e9e4da' : SPINE_COLORS[nameHash(f.name) % SPINE_COLORS.length];
+            const h = 82 + nameHash(f.name + 'h') % 19;
+            return `<button class="sz-fd sz-wd" data-folder="${key}" style="--c:${c};--h:${h}"><i class="sz-wd-band"></i><b class="sz-fd-name">${nm}</b><small>${cnt}</small><i class="sz-wd-band b"></i></button>`;
+        }
+        if (st === 'archive') return `<button class="sz-fd sz-ar" data-folder="${key}"><span class="sz-ar-tab"><b class="sz-fd-name">${nm}</b></span><span class="sz-ar-body"><i class="sz-ar-str"></i><span class="sz-ar-meta"><em>${cnt}</em><small>${day}</small></span></span></button>`;
+        if (st === 'record') return `<button class="sz-fd sz-rc" data-folder="${key}"><span class="sz-rc-art"><i class="sz-rc-disc"></i>${styleFace(F, kind, 'sz-rc-cover')}</span><span class="sz-rc-txt"><b class="sz-fd-name">${nm}</b><small>${cnt}${day ? ' · ' + day : ''}</small></span></button>`;
+        if (st === 'polaroid') return `<button class="sz-fd sz-pl" data-folder="${key}" style="--r:${tilt * 2}deg"><i class="sz-pl-pin"></i>${styleFace(F, kind, 'sz-pl-photo')}<b class="sz-fd-name">${nm}</b><small>${cnt}</small></button>`;
+        if (st === 'campus') {
+            const fav = (f.list || []).filter(x => x.fav).length;
+            const no = 'SZ·' + new Date(f.last || Date.now()).getFullYear() + '·' + String(nameHash(f.name) % 10000).padStart(4, '0');
+            return `<button class="sz-fd sz-cp" data-folder="${key}"><i class="sz-cp-clip"></i><span class="sz-cp-hd"><span class="sz-cp-logo">${ICON_BOOKS}</span><span><b>书 摘 档 案</b><small>SHUZHAI READING CARD</small></span></span><span class="sz-cp-mid">${styleFace(F, kind, 'sz-cp-photo')}<span class="sz-cp-rows"><span><em>姓名</em><b class="sz-fd-name">${nm}</b></span><span><em>摘录</em><strong>${cnt}</strong></span><span><em>最近</em><i>${day || '—'}</i></span><span><em>收藏</em><i>${fav} 条</i></span></span></span><span class="sz-cp-ft"><small>READER ID</small><small>${no}</small><small class="zh">借阅证</small></span></button>`;
+        }
+    };
+    let html;
+    if (st === 'polaroid') { const per = grid ? 3 : 2, rows = []; for (let i = 0; i < items.length; i += per) rows.push(`<div class="sz-pl-row">${items.slice(i, i + per).map((x, j) => cell(x, i + j)).join('')}</div>`); html = rows.join(''); }
+    else html = items.map(cell).join('');
+    box.innerHTML = `<div class="sz-sv sz-sv-${st}${grid ? '' : ' list'}">${html}</div>`;
+}
+function renderStyleMenu() {
+    let m = sheet.querySelector('.sz-stylemenu');
+    if (m) { m.remove(); return; }
+    m = el(`<div class="sz-stylemenu">${Object.entries(SHELF_STYLES).map(([k, v]) => `<button data-shelfstyle="${k}" class="${(S().shelfStyle || 'ios') === k ? 'on' : ''}">${v}${(S().shelfStyle || 'ios') === k ? ICON.check : ''}</button>`).join('')}</div>`);
+    sheet.querySelector('.sz-p-list').appendChild(m);
 }
 function renderChips() {
     const box = sheet.querySelector('.sz-chips');
@@ -2834,6 +2881,9 @@ function bindBook() {
         if (e.target === sheet) { closeBook(); return; }
         const chip = e.target.closest('.sz-chip');
         if (chip) { V.fav = chip.dataset.fav === '1'; renderList(); return; }
+        const ssb = e.target.closest('[data-shelfstyle]');
+        if (ssb) { S().shelfStyle = ssb.dataset.shelfstyle; save(); sheet.querySelector('.sz-stylemenu')?.remove(); renderList(); sheet.querySelector('.sz-list').scrollTop = 0; return; }
+        if (!e.target.closest('[data-act="shelfstyle"]')) sheet.querySelector('.sz-stylemenu')?.remove();
         const fd = e.target.closest('[data-folder]');
         if (fd) { openFolder(fd.dataset.folder); return; }
         const im = e.target.closest('[data-img]');
@@ -2846,6 +2896,7 @@ function bindBook() {
             else if (act === 'settings') { renderSettings(); go('settings'); }
             else if (act === 'back') { if (V.direct && V.page === 'detail') { closeBook(); return; } go('list'); renderList(); }
             else if (act === 'shelf') { V.folder = null; V.who = '*'; V.fav = false; V.select = false; V.sel.clear(); V.q = ''; sheet.querySelector('.sz-q').value = ''; renderList(); }
+            else if (act === 'shelfstyle') renderStyleMenu();
             else if (act === 'viewmode') { S().shelfView = S().shelfView === 'list' ? 'grid' : 'list'; save(); renderList(); }
             else if (act === 'shelfsort') { const ks = Object.keys(SHELF_SORT); S().shelfSort = ks[(ks.indexOf(S().shelfSort) + 1) % ks.length]; save(); renderList(); toast('按' + SHELF_SORT[S().shelfSort] + '排序', 'mini'); }
             else if (act === 'sort') { S().sort = S().sort === 'old' ? 'new' : 'old'; save(); renderList(); toast(S().sort === 'old' ? '最早的在前' : '最新的在前', 'mini'); }
