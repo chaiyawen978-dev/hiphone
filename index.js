@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.10';
+const VERSION = '1.2.11';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.11：豆包模板改成「豆包回复角色」：角色的话作为发给豆包的消息，豆包在下面回复点评，附猜你想问（旧的豆包评论需重新生成）',
     '1.2.10：修复选择图片模板时卡片预览（如校园卡片）在手机上滑不动',
     '1.2.9：选择图片模板时下方预览可以上下滑动看完整卡片',
     '1.2.8：书架记住你选的风格（摘录后、重开、刷新都不再变回默认）；摘录状态栏等代码内容时只保留文字，去掉代码和标签（旧摘录显示时也会清理）',
@@ -699,8 +700,8 @@ const VOICE_PROMPT = {
 昵称像微信读书书友：如 林间读书人、深夜书房、慢慢读、北岛的雪、阿镜、读书的鱼。`,
     dm: `平台：视频弹幕（这句话是电影 / 剧里角色「{CHAR}」说的一句台词，屏幕下方是字幕，上面飘过观众弹幕）。
 风格：弹幕：极短（2-16 字），刷屏感，B站 / 视频网站弹幕腔：“啊啊啊啊啊”“名场面”“前方高能”“这句台词封神”“泪目”“救命”“他好爱她”“二刷来了”“我哭死”“截图了”“awsl”“好家伙”“经典永流传”“为这句来的”“谁懂”，有些带 emoji；不要楼中楼（replies 为空数组），nick 随便写成弹幕用户名。likes 都给 0-50 的小数字。`,
-    doubao: `平台：豆包（字节跳动的 AI 助手 App）里的角色智能体对话。用户在豆包里和智能体「{CHAR}」聊天，上面这句话是「{CHAR}」在对话里回复用户的一条消息。
-请补全这段对话：comments 第 1 条是用户在这句话之前发给「{CHAR}」的那条消息（nick 写“用户”，text 是 6-40 字、口语化、和这句话自然衔接，likes 0，replies 空数组）；之后 3 条是豆包在回复下方给出的“猜你想问”追问建议，以用户口吻写（nick 写“追问”，text 是 6-18 字，如“然后呢？”“你为什么这么说”“抱抱你”，replies 空数组）。总共只要 4 条，忽略下面关于条数和楼中楼的要求。`
+    doubao: `平台：豆包（字节跳动的 AI 助手 App）。用户把「{CHAR}」说的这句话原样发给了豆包，豆包作为 AI 助手回复、点评这句话和「{CHAR}」这个角色。
+请输出：comments 第 1 条是豆包的回复（nick 写“豆包”，text 80-180 字：豆包的语气，亲切、有条理、会共情，先说读到这句话的感受，再分析「{CHAR}」说这话时可能的心情和潜台词，可以用 1-2 个 emoji，可以分 2-3 小段用换行隔开，不要用 markdown 符号，likes 0，replies 空数组）；之后 3 条是豆包回复下方的“猜你想问”追问建议（nick 写“追问”，text 6-18 字，用户口吻，如“他说这话时在想什么？”“帮我续写一段”“这句话该怎么回”，replies 空数组）。总共只要 4 条，忽略下面关于条数和楼中楼的要求。`
 };
 Object.assign(VOICE_PROMPT, {
     ao3: `平台：AO3（Archive of Our Own）同人作品页下方的 Comments。这句话出自一篇以「{CHAR}」为主角的同人文（{CH}）。
@@ -1115,16 +1116,18 @@ ${note ? `<p class="lt-ps">附：${esc(note)}</p>` : ''}
 <p class="lt-sign lt-date">${fmt(ex.saidAt, 'cn')}</p>
 </div></div></div>`;
     } else if (t.id === 'doubao') {
+        const dbR = cms.find(c => /豆包/.test(c.nick));
         const um = cms.find(c => /^(用户|我)$/.test(c.nick));
         const sugg = cms.filter(c => /追问/.test(c.nick)).slice(0, 3);
-        const av = (cls) => cAv(ex.charName, avS, cls);
+        const dbAv = cls => `<span class="${cls} db-logo"><i>豆</i></span>`;
         const uB = txt => `<div class="db-u"><div class="db-ub">${txt}</div></div>`;
-        const aB = (txt, acts) => `<div class="db-a">${av('db-aav')}<div class="db-am"><div class="db-ab">${txt}</div>${acts ? `<div class="db-acts">${SVG.copy}${SVG.redo}${SVG.thumb}${SVG.thumbD}${SVG.nShare}</div>` : ''}</div></div>`;
-        const chat = ex.isUser
-            ? uB(paras(ex.text)) + (note ? aB(`<p>${esc(note)}</p>`, true) : '')
-            : (um ? uB(esc(um.text)) : '') + aB(paras(ex.text), true) + (note ? uB(esc(note)) : '');
+        const aB = (txt, acts, a) => `<div class="db-a">${a}<div class="db-am"><div class="db-ab">${txt}</div>${acts ? `<div class="db-acts">${SVG.copy}${SVG.redo}${SVG.thumb}${SVG.thumbD}${SVG.nShare}</div>` : ''}</div></div>`;
+        const quote = `<p class="db-qn">${esc(ex.charName)}：</p>${paras(ex.text)}`;
+        const chat = dbR || !um
+            ? uB(quote) + (dbR ? aB(paras(dbR.text), true, dbAv('db-aav')) : '') + (note ? uB(esc(note)) : '')
+            : uB(esc(um.text)) + aB(paras(ex.text), true, cAv(ex.charName, avS, 'db-aav')) + (note ? uB(esc(note)) : '');
         body = `<div class="szc szc-db">
-<div class="db-bar"><span class="db-back">${SVG.nBack}</span>${av('db-av')}<div class="db-id"><b>${esc(ex.charName)}</b><small>内容由 AI 生成</small></div><span class="db-ic">${SVG.phone}${SVG.nMore}</span></div>
+<div class="db-bar"><span class="db-back">${SVG.nBack}</span>${dbAv('db-av')}<div class="db-id"><b>豆包</b><small>内容由 AI 生成</small></div><span class="db-ic">${SVG.phone}${SVG.nMore}</span></div>
 <div class="db-chat">
 <div class="db-time">${fmt(ex.saidAt, 'md').slice(6)}</div>
 ${chat}
@@ -2517,6 +2520,8 @@ const CARD_CSS = `
 .szc-db .db-a{display:flex;align-items:flex-start;gap:8px;margin:10px 0;padding-right:22px;}
 .szc-db .db-aav{width:30px;height:30px;border-radius:50%;overflow:hidden;flex:none;display:block;}
 .szc-db .db-aav i{font-size:12px;}
+.szc-db .db-logo i{display:flex;width:100%;height:100%;align-items:center;justify-content:center;font-style:normal;font-weight:700;color:#fff;background:#4e7cf6;}
+.szc-db .db-qn{margin:0 0 2px;font-size:12px;opacity:.75;}
 .szc-db .db-am{min-width:0;flex:0 1 auto;}
 .szc-db .db-ab{background:var(--c-pa);color:var(--c-tx);border-radius:4px 18px 18px 18px;padding:10px 13px;font-size:15px;line-height:1.7;box-shadow:0 1px 2px rgba(0,0,0,.04);}
 .szc-db .db-ab p+p{margin-top:8px;}
