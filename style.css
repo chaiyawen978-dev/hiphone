@@ -244,10 +244,10 @@
 @keyframes sz-spin { to { transform: rotate(360deg); } }
 
 /* 选中文字浮动按钮 */
-#sz-selbtn { position: fixed; z-index: 99999; display: none; align-items: center; gap: 5px; height: 34px; padding: 0 16px; border-radius: 99px;
-    border: 1px solid #d9dce2; background: linear-gradient(180deg, #ffffff, #eef0f3); color: #2b2d31; font-size: 14px; font-weight: 600;
-    box-shadow: 0 6px 18px rgba(20,24,32,.18), 0 1px 2px rgba(0,0,0,.08); -webkit-tap-highlight-color: transparent; touch-action: manipulation; cursor: pointer; font-family: inherit; }
-#sz-selbtn svg { width: 15px; height: 15px; }
+#sz-selbtn { position: fixed; z-index: 99999; display: none; align-items: center; height: 36px; padding: 0 4px; border-radius: 99px;
+    border: 1px solid #d9dce2; background: linear-gradient(180deg, #ffffff, #eef0f3); box-shadow: 0 6px 18px rgba(20,24,32,.18), 0 1px 2px rgba(0,0,0,.08); -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#sz-selbtn button { border: 0; background: none; color: #2b2d31; font-size: 14px; font-weight: 600; padding: 0 13px; height: 34px; cursor: pointer; font-family: inherit; }
+#sz-selbtn i { width: 1px; height: 16px; background: #d9dce2; }
 #sz-selbtn.show { display: inline-flex; animation: sz-pop .16s ease-out; }
 @keyframes sz-pop { from { transform: scale(.85); opacity: 0; } }
 
@@ -515,3 +515,35 @@
 .sz-crop.err::after { content: '头像加载失败'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--sz-sub); }
 .sz-crop-bar { display: flex; align-items: center; gap: 8px; }
 .sz-crop-z { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--sz-line); background: #fff; color: #3a3d43; font-size: 19px !important; line-height: 1; box-shadow: 0 1px 4px rgba(20,24,32,.06); }
+
+/* 划线 */
+#chat mark.sz-mark { background: linear-gradient(transparent 58%, color-mix(in srgb, var(--mk, #f5c242) 55%, transparent) 58%); color: inherit; padding: 0; border-bottom: 2px solid var(--mk, #f5c242); cursor: pointer; border-radius: 1px; }
+.sz-mkpop { position: fixed; z-index: 100002; background: #fff; border-radius: 16px; padding: 10px 12px; box-shadow: 0 8px 26px rgba(20,24,32,.18), 0 1px 3px rgba(0,0,0,.08); max-width: calc(100vw - 16px); animation: sz-pop .16s ease-out; }
+.sz-mk-t { font-size: 12px; color: #888; margin-bottom: 8px; }
+.sz-mk-sw { display: flex; align-items: center; gap: 10px; }
+.sz-mk-sw button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #ddd; padding: 0; cursor: pointer; }
+.sz-mk-sw button.on { box-shadow: 0 0 0 2px #2b2d31; }
+.sz-mk-cus { position: relative; width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(#f66, #fc6, #6c6, #6cf, #96f, #f6c, #f66); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.sz-mk-cus span { color: #fff; font-weight: 700; font-size: 16px; text-shadow: 0 1px 2px rgba(0,0,0,.4); pointer-events: none; }
+.sz-mk-cus input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+.sz-mk-acts { display: flex; gap: 6px; margin-bottom: 10px; }
+.sz-mk-acts button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid #e6e8ec; background: #f7f8fa; color: #2b2d31; font-size: 13px; white-space: nowrap; cursor: pointer; font-family: inherit; }
+.sz-mk-acts svg { width: 14px; height: 14px; }
+/* 语录本 */
+.sz-p-list.shelf .sz-qbbtn { display: none; }
+.sz-p-list.folder .sz-qbbtn { display: inline-flex; align-items: center; }
+.sz-qb-pages { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 6px -4px 0; }
+.sz-qb-pages::-webkit-scrollbar { display: none; }
+.sz-qb-pg { flex: 0 0 100%; box-sizing: border-box; scroll-snap-align: start; min-height: 52dvh; padding: 22px 20px 34px; margin: 0; position: relative; background: #fbf8f2; border-radius: 16px; border: 4px solid #fff; box-shadow: inset 0 0 0 1px #eee6d8; font-family: "Noto Serif SC","Source Han Serif SC","Songti SC",serif; color: #2b2a28; }
+.sz-qb-cover { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; }
+.sz-av-72 { width: 72px; height: 72px; } .sz-av-72 img { width: 100%; height: 100%; object-fit: cover; } .sz-av-72 i { font-size: 28px; display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; font-style: normal; }
+.sz-qb-cover h3 { margin: 10px 0 0; font-size: 22px; } .sz-qb-cover p { margin: 0; letter-spacing: 6px; color: #8a7d68; } .sz-qb-cover small { color: #9a9287; }
+.sz-qb-q { padding: 12px 0; border-bottom: 1px solid #ece5d8; }
+.sz-qb-q:last-of-type { border-bottom: 0; }
+.sz-qb-q em { font-size: 12px; color: #b8a98f; }
+.sz-qb-q p { margin: 4px 0 6px; font-size: 16px; line-height: 1.75; white-space: pre-wrap; }
+.sz-qb-q small { font-size: 12px; color: #9a9287; }
+.sz-qb-note { margin-top: 4px; font-size: 13px; color: #8a7d68; }
+.sz-qb-no { position: absolute; bottom: 10px; left: 0; right: 0; text-align: center; font-size: 12px; color: #b8a98f; }
+.sz-qb-bar { display: flex; align-items: center; justify-content: space-between; margin: 10px 0 4px; }
+.sz-qb-ind { font-size: 13px; color: #888; }

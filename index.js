@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.12';
+const VERSION = '1.2.13';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.13：选中文字可「划线」，颜色可选可自定义；点划线可直接生成评论 / 摘录 / 换色 / 删除。文件夹里新增「语录本」：按时间排成可翻页的本子，可导出长图',
     '1.2.12：书架封面改用高清原图（之前用的是 160px 小头像，所以糊）',
     '1.2.11：豆包模板改成「豆包回复角色」：角色的话作为发给豆包的消息，豆包在下面回复点评，附猜你想问（旧的豆包评论需重新生成）',
     '1.2.10：修复选择图片模板时卡片预览（如校园卡片）在手机上滑不动',
@@ -410,7 +411,7 @@ function selInfo() {
 }
 function ensureSelBtn() {
     if (selBtn) return selBtn;
-    selBtn = el(`<button id="sz-selbtn" type="button" aria-label="摘录"><span>摘录</span></button>`);
+    selBtn = el(`<div id="sz-selbtn" role="toolbar"><button type="button" data-k="mark">划线</button><i></i><button type="button" data-k="cap">摘录</button></div>`);
     document.body.appendChild(selBtn);
     let snap = null, snapAt = 0;
     // pointerdown 时先记住选区（安卓点按钮可能会清掉选区），click 时再打开，避免“幽灵点击”点到弹窗遮罩
@@ -419,8 +420,12 @@ function ensureSelBtn() {
     selBtn.addEventListener('click', e => {
         e.preventDefault(); e.stopPropagation();
         const info = (Date.now() - snapAt < 3000 && snap) || lastSel; snap = null;
+        const k = e.target.closest('[data-k]')?.dataset.k || 'cap';
+        const r = selBtn.getBoundingClientRect();
         hideSelBtn();
-        if (info) openCapture(info.mesEl, info.text);
+        if (!info) return;
+        if (k === 'mark') markColorPop(r, c => addMark(info.mesEl, info.text, c));
+        else openCapture(info.mesEl, info.text);
     });
     return selBtn;
 }
@@ -491,6 +496,176 @@ function bindLongPress() {
         lpCancel(); lpFired = Date.now(); e.preventDefault();
         setTimeout(() => { const sel = selInfo(); const pre = sel && m.contains(sel.range.commonAncestorContainer) && sel.text.length > 6 ? sel.text : null; hideSelBtn(); openCapture(m, pre); }, 60);
     }, true);
+}
+
+/* ---------------- 划线 ---------------- */
+const MK_COLORS = ['#f5c242', '#f08ca8', '#7cc4f0', '#8fd19e', '#b59cf0'];
+function mkAll() { try { return JSON.parse(localStorage.getItem('sz-marks') || '{}'); } catch (e) { return {}; } }
+function mkSaveAll(o) { try { localStorage.setItem('sz-marks', JSON.stringify(o)); } catch (e) { toast('划线保存失败', 'error'); } }
+function mkChat() { return String(chatTitle().id || ''); }
+function mkList() { return mkAll()[mkChat()] || []; }
+function mkPut(list) { const o = mkAll(); o[mkChat()] = list; mkSaveAll(o); }
+function addMark(mesEl, text, color) {
+    const info = mesInfo(mesEl); if (info.mesId == null) { toast('这条消息不能划线', 'warning'); return; }
+    text = String(text || '').trim(); if (!text) return;
+    try { window.getSelection()?.removeAllRanges(); } catch (e) { /* */ }
+    const list = mkList(); list.push({ id: uid(), mesId: info.mesId, text, color }); mkPut(list);
+    S().mkLast = color; save(); applyMarks();
+}
+function wrapText(root, text, attrs) {
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement?.closest('script,style,textarea,.sz-mark') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+    const nodes = []; let all = ''; let n;
+    while ((n = tw.nextNode())) { nodes.push([n, all.length]); all += n.nodeValue; }
+    // 忽略空白差异来匹配
+    const norm = []; let ns = '';
+    for (let i = 0; i < all.length; i++) { if (/\s/.test(all[i])) continue; norm.push(i); ns += all[i]; }
+    const key = text.replace(/\s+/g, ''); if (!key) return false;
+    const at = ns.indexOf(key); if (at < 0) return false;
+    const a = norm[at], b = norm[at + key.length - 1] + 1;
+    for (const [node, off] of nodes) {
+        const s0 = Math.max(a, off), e0 = Math.min(b, off + node.nodeValue.length); if (s0 >= e0) continue;
+        let t = node; if (s0 - off > 0) t = t.splitText(s0 - off); if (e0 - s0 < t.nodeValue.length) t.splitText(e0 - s0);
+        if (!t.nodeValue.trim()) continue;
+        const m = document.createElement('mark'); m.className = 'sz-mark'; m.dataset.mk = attrs.id; m.style.setProperty('--mk', attrs.color);
+        t.parentNode.insertBefore(m, t); m.appendChild(t);
+    }
+    return true;
+}
+function applyMarks() {
+    const list = mkList();
+    document.querySelectorAll('#chat .sz-mark').forEach(m => { const x = list.find(y => y.id === m.dataset.mk); if (!x) m.replaceWith(...m.childNodes); else m.style.setProperty('--mk', x.color); });
+    for (const x of list) {
+        const mes = document.querySelector(`#chat .mes[mesid="${x.mesId}"] .mes_text`); if (!mes || mes.querySelector(`.sz-mark[data-mk="${x.id}"]`)) continue;
+        wrapText(mes, x.text, x);
+    }
+}
+let mkPop = null;
+function mkPopClose() { mkPop?.remove(); mkPop = null; }
+function mkPopAt(html, rect) {
+    mkPopClose();
+    mkPop = el(`<div class="sz-root sz-mkpop">${html}</div>`); document.body.appendChild(mkPop);
+    const vw = window.innerWidth, vh = window.visualViewport?.height || window.innerHeight, w = mkPop.offsetWidth, h = mkPop.offsetHeight;
+    let top = rect.bottom + 8; if (top + h > vh - 8) top = Math.max(8, rect.top - h - 8);
+    mkPop.style.top = top + 'px'; mkPop.style.left = clamp(rect.left + rect.width / 2 - w / 2, 8, vw - w - 8) + 'px';
+    setTimeout(() => { const off = ev => { if (mkPop && !mkPop.contains(ev.target)) { mkPopClose(); document.removeEventListener('pointerdown', off, true); } }; document.addEventListener('pointerdown', off, true); }, 30);
+    return mkPop;
+}
+function swatches(cur) {
+    const cs = [...MK_COLORS]; const last = S().mkLast; if (last && !cs.includes(last)) cs.push(last);
+    return `<div class="sz-mk-sw">${cs.map(c => `<button type="button" data-c="${c}" class="${c === cur ? 'on' : ''}" style="background:${c}" aria-label="颜色"></button>`).join('')}<label class="sz-mk-cus" aria-label="自定义颜色"><input type="color" value="${cur || S().mkLast || '#f5c242'}"><span>+</span></label></div>`;
+}
+function markColorPop(rect, done) {
+    const p = mkPopAt(`<div class="sz-mk-t">选择划线颜色</div>${swatches(S().mkLast)}`, rect);
+    p.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; mkPopClose(); done(b.dataset.c); });
+    p.querySelector('input').addEventListener('change', e => { mkPopClose(); done(e.target.value); });
+}
+function markMenu(mk) {
+    const list = mkList(); const x = list.find(y => y.id === mk.dataset.mk); if (!x) return;
+    const p = mkPopAt(`<div class="sz-mk-acts"><button type="button" data-a="gen">${ICON.spark}<span>生成评论</span></button><button type="button" data-a="cap">${ICON.quote}<span>摘录</span></button><button type="button" data-a="del">${ICON.close}<span>删除划线</span></button></div>${swatches(x.color)}`, mk.getBoundingClientRect());
+    const setC = c => { x.color = c; mkPut(list); S().mkLast = c; save(); applyMarks(); mkPopClose(); };
+    p.addEventListener('click', e => {
+        const c = e.target.closest('[data-c]'); if (c) { setC(c.dataset.c); return; }
+        const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return; mkPopClose();
+        const mes = mk.closest('.mes');
+        if (a === 'del') { mkPut(list.filter(y => y.id !== x.id)); applyMarks(); }
+        if (a === 'cap' && mes) openCapture(mes, x.text);
+        if (a === 'gen' && mes) markGen(mes, x);
+    });
+    p.querySelector('input').addEventListener('change', e => setC(e.target.value));
+}
+async function markGen(mesEl, mk) {
+    if (!CACHE) await loadAll();
+    let ex = mk.exId && CACHE.find(y => y.id === mk.exId);
+    if (!ex) {
+        const info = mesInfo(mesEl);
+        const [avatar, photo] = await Promise.all([toDataUrl(info.avatarSrc), toPhotoDataUrl(fullAvatarUrl(info))]);
+        ex = { id: uid(), text: stripCode(mk.text).trim(), note: '', tags: ['划线'], fav: false, charName: info.charName, charAvatar: avatar || '', avatarSrc: info.avatarSrc || '', charPhoto: photo, isUser: info.isUser,
+            chatId: info.chatId, chatName: info.chatName, mesId: info.mesId, saidAt: info.saidAt, savedAt: Date.now(), comments: {}, images: [], chapter: '' };
+    }
+    const pick = await pickVoice(ex); if (!pick) return;
+    try {
+        if (!CACHE.some(y => y.id === ex.id)) { await saveEx(ex); const l = mkList(); const m = l.find(y => y.id === mk.id); if (m) { m.exId = ex.id; mkPut(l); } }
+        await openDirect(ex.id, 'gen', pick);
+    } catch (err) { toast('生成失败：' + (err.message || err), 'error'); }
+}
+function bindMarks() {
+    document.addEventListener('click', e => {
+        const mk = e.target.closest?.('#chat .sz-mark'); if (!mk) return;
+        if (Date.now() - lpFired < 800) return;
+        const sel = window.getSelection(); if (sel && !sel.isCollapsed) return;
+        e.preventDefault(); e.stopPropagation(); markMenu(mk);
+    }, true);
+    document.addEventListener('scroll', e => { if (mkPop && !mkPop.contains(e.target)) mkPopClose(); }, true);
+}
+
+/* ---------------- 语录本 ---------------- */
+function qbDate(ms) { const d = new Date(ms || Date.now()); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; }
+function openQuoteBook() {
+    const all = CACHE || []; const name = V.folder && V.folder !== '*' ? V.folder : '全部角色';
+    const list = all.filter(x => V.folder === '*' || V.folder == null || groupKey(x) === V.folder).sort((a, b) => (a.saidAt || 0) - (b.saidAt || 0));
+    if (!list.length) { toast('还没有摘录', 'warning'); return; }
+    const per = 3, pages = []; for (let i = 0; i < list.length; i += per) pages.push(list.slice(i, i + per));
+    const cover = folderAvatar(list);
+    const box = el(`
+<div class="sz-root sz-modal-ov">
+  <div class="sz-modal sz-qb" role="dialog" aria-label="语录本">
+    <div class="sz-modal-head"><b>语录本</b><button class="sz-icon-btn sm" data-x="close" aria-label="关闭">${ICON.close}</button></div>
+    <div class="sz-qb-pages">
+      <section class="sz-qb-pg sz-qb-cover"><span class="sz-av sz-av-72">${avatarInner(cover, name)}</span><h3>${esc(name)}</h3><p>语录本</p><small>${list.length} 句 · ${qbDate(list[0].saidAt)} — ${qbDate(list[list.length - 1].saidAt)}</small></section>
+      ${pages.map((pg, pi) => `<section class="sz-qb-pg">${pg.map((x, i) => `<div class="sz-qb-q"><em>No.${pi * per + i + 1}</em><p>${esc(String(x.text).replace(/\n{2,}/g, '\n'))}</p><small>${esc(x.charName)} · ${qbDate(x.saidAt)}${x.chapter ? ' · ' + esc(x.chapter) : ''}</small>${x.note ? `<div class="sz-qb-note">${esc(x.note)}</div>` : ''}</div>`).join('')}<span class="sz-qb-no">${pi + 1} / ${pages.length}</span></section>`).join('')}
+    </div>
+    <div class="sz-qb-bar"><button class="sz-btn" data-x="prev">上一页</button><span class="sz-qb-ind">封面</span><button class="sz-btn" data-x="next">下一页</button></div>
+    <div class="sz-modal-foot"><button class="sz-btn sz-btn-primary" data-x="png">${ICON.img}<span>导出长图</span></button></div>
+  </div>
+</div>`);
+    document.body.appendChild(box); requestAnimationFrame(() => box.classList.add('open'));
+    const pv = box.querySelector('.sz-qb-pages'), ind = box.querySelector('.sz-qb-ind');
+    const cur = () => Math.round(pv.scrollLeft / (pv.clientWidth || 1));
+    pv.addEventListener('scroll', () => { const c = cur(); ind.textContent = c ? `${c} / ${pages.length}` : '封面'; }, { passive: true });
+    const close = () => { box.classList.remove('open'); setTimeout(() => box.remove(), 220); };
+    const openedAt = Date.now();
+    box.addEventListener('click', async e => {
+        if (e.target === box) { if (Date.now() - openedAt > 450) close(); return; }
+        const b = e.target.closest('[data-x]'); if (!b) return; const x = b.dataset.x;
+        if (x === 'close') close();
+        if (x === 'prev' || x === 'next') pv.scrollTo({ left: (cur() + (x === 'next' ? 1 : -1)) * pv.clientWidth, behavior: 'smooth' });
+        if (x === 'png') {
+            b.disabled = true; b.querySelector('span').textContent = '生成中…';
+            try { const blob = await quoteBookPng(name, list, cover); const fn = `语录本_${safeName(name)}.png`; if (!(await shareBlob(blob, fn).catch(() => false))) downloadBlob(blob, fn); toast('长图已导出', 'success'); }
+            catch (err) { toast('导出失败：' + (err.message || err), 'error'); }
+            b.disabled = false; b.querySelector('span').textContent = '导出长图';
+        }
+    });
+}
+async function quoteBookPng(name, list, cover) {
+    const W = 1080, P = 96, TW = W - P * 2, FS = 44, LH = 76;
+    const font = '"Noto Serif SC","Source Han Serif SC","Songti SC",serif';
+    const cv = document.createElement('canvas'); const g = cv.getContext('2d');
+    const wrap = (t, f) => { g.font = f; const out = []; for (const para of String(t).split('\n')) { let line = ''; for (const ch of Array.from(para)) { if (g.measureText(line + ch).width > TW && line) { out.push(line); line = ch; } else line += ch; } out.push(line); } return out; };
+    const blocks = list.map(x => ({ x, lines: wrap(x.text, `${FS}px ${font}`), note: x.note ? wrap('批注：' + x.note, `30px ${font}`) : [] }));
+    let H = 560; for (const b of blocks) H += 70 + b.lines.length * LH + 60 + b.note.length * 48 + 90; H += 120;
+    cv.width = W; cv.height = Math.min(H, 32000);
+    g.fillStyle = '#fbf8f2'; g.fillRect(0, 0, W, cv.height);
+    let av = null; const src = cover && (cover.startsWith('data:') ? cover : await toDataUrl(cover, 240));
+    if (src) av = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
+    const cx = W / 2; g.save(); g.beginPath(); g.arc(cx, 190, 90, 0, Math.PI * 2); g.closePath(); g.fillStyle = '#ece7dd'; g.fill();
+    if (av) { g.clip(); const s = Math.max(180 / av.width, 180 / av.height); g.drawImage(av, cx - av.width * s / 2, 190 - av.height * s / 2, av.width * s, av.height * s); }
+    g.restore();
+    g.textAlign = 'center'; g.fillStyle = '#2b2a28'; g.font = `600 60px ${font}`; g.fillText(name, cx, 360);
+    g.fillStyle = '#9a9287'; g.font = `32px ${font}`; g.fillText(`语录本 · ${list.length} 句`, cx, 420);
+    g.fillText(`${qbDate(list[0].saidAt)} — ${qbDate(list[list.length - 1].saidAt)}`, cx, 470);
+    g.textAlign = 'left'; let y = 560;
+    blocks.forEach((b, i) => {
+        if (y > cv.height - 200) return;
+        g.strokeStyle = '#e4ddd0'; g.lineWidth = 2; g.beginPath(); g.moveTo(P, y); g.lineTo(W - P, y); g.stroke();
+        y += 70; g.fillStyle = '#b8a98f'; g.font = `italic 30px ${font}`; g.fillText(`No.${i + 1}`, P, y - 14);
+        g.fillStyle = '#2b2a28'; g.font = `${FS}px ${font}`; for (const l of b.lines) { y += LH; g.fillText(l, P, y - 18); }
+        y += 60; g.fillStyle = '#9a9287'; g.font = `28px ${font}`; g.fillText(`${b.x.charName} · ${qbDate(b.x.saidAt)}${b.x.chapter ? ' · ' + b.x.chapter : ''}`, P, y - 14);
+        g.fillStyle = '#8a7d68'; g.font = `30px ${font}`; for (const l of b.note) { y += 48; g.fillText(l, P, y - 10); }
+        y += 90;
+    });
+    g.textAlign = 'center'; g.fillStyle = '#c2b9aa'; g.font = `26px ${font}`; g.fillText('书摘本', cx, cv.height - 60);
+    return await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('导出失败')), 'image/png'));
 }
 
 /* ---------------- 采集弹窗 ---------------- */
@@ -2788,6 +2963,7 @@ function openBook() {
           <button class="sz-shelf-back" data-act="shelf" aria-label="返回书架">${ICON.back}<span>书架</span></button>
           <span class="sz-grow"></span>
           <div class="sz-head-acts">
+            <button class="sz-stylebtn sz-qbbtn" data-act="quotebook" aria-label="语录本">语录本</button>
             <button class="sz-stylebtn" data-act="shelfstyle" aria-label="风格">风格</button>
             <button class="sz-icon-btn sz-viewmode" data-act="viewmode" aria-label="网格 / 列表"></button>
             <button class="sz-icon-btn sz-selmode" data-act="selmode" aria-label="多选">${ICON.select}</button>
@@ -3017,6 +3193,7 @@ function bindBook() {
             else if (act === 'back') { if (V.direct && V.page === 'detail') { closeBook(); return; } go('list'); renderList(); }
             else if (act === 'shelf') { V.folder = null; V.who = '*'; V.fav = false; V.select = false; V.sel.clear(); V.q = ''; sheet.querySelector('.sz-q').value = ''; renderList(); }
             else if (act === 'shelfstyle') renderStyleMenu();
+            else if (act === 'quotebook') openQuoteBook();
             else if (act === 'viewmode') { S().shelfView = S().shelfView === 'list' ? 'grid' : 'list'; save(); renderList(); }
             else if (act === 'shelfsort') { const ks = Object.keys(SHELF_SORT); S().shelfSort = ks[(ks.indexOf(S().shelfSort) + 1) % ks.length]; save(); renderList(); toast('按' + SHELF_SORT[S().shelfSort] + '排序', 'mini'); }
             else if (act === 'sort') { S().sort = S().sort === 'old' ? 'new' : 'old'; save(); renderList(); toast(S().sort === 'old' ? '最早的在前' : '最新的在前', 'mini'); }
@@ -3552,7 +3729,7 @@ function init() {
     injectCardCss();
     loadAll().then(renderPanel).catch(e => console.warn('[书摘] IndexedDB 不可用', e));
     KV.get('custBg').then(v => { if (typeof v === 'string') CUST_BG = v; }).catch(() => 0);
-    const ui = () => { addSettingsPanel(); addWandItem(); addMesButtons(); };
+    const ui = () => { addSettingsPanel(); addWandItem(); addMesButtons(); applyMarks(); };
     ui();
     // 消息按钮：事件委托 + 监听新消息
     document.addEventListener('click', e => {
@@ -3564,7 +3741,7 @@ function init() {
     }, true);
     const chat = () => document.getElementById('chat');
     let mo = null;
-    const watch = () => { const c = chat(); if (!c || mo) return; mo = new MutationObserver(() => { clearTimeout(watch._t); watch._t = setTimeout(() => addMesButtons(), 60); }); mo.observe(c, { childList: true, subtree: true }); };
+    const watch = () => { const c = chat(); if (!c || mo) return; mo = new MutationObserver(() => { clearTimeout(watch._t); watch._t = setTimeout(() => { addMesButtons(); applyMarks(); }, 60); }); mo.observe(c, { childList: true, subtree: true }); };
     watch();
     try {
         const { eventSource, eventTypes: E } = ctx();
@@ -3574,7 +3751,7 @@ function init() {
         }
     } catch (e) { /* ignore */ }
     document.addEventListener('selectionchange', onSelChange);
-    bindLongPress();
+    bindLongPress(); bindMarks();
     document.addEventListener('scroll', () => { if (selBtn?.classList.contains('show')) { const i = selInfo(); if (i) placeSelBtn(i.range); else hideSelBtn(); } }, true);
     let tries = 0;
     const t = setInterval(() => { ui(); watch(); if ((document.getElementById('sz-settings') && document.getElementById('sz-wand') && mo) || ++tries > 30) clearInterval(t); }, 1000);
