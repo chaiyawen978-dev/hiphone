@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.4';
+const VERSION = '1.2.6';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.6：修复书架和文件夹列表在手机上无法往下滑动的问题',
     '1.2.4：书架右上新增「风格」切换：iOS 文件夹（默认）/ 实木书架 / 档案盒 / 唱片架 / 拍立得墙 / 校园卡片',
     '1.2.5：唱片架改为圆形黑胶唱片（头像圆标居中）；书架新增「iOS 相册」风格；导出新增「相册」模板',
     '1.2.3：黑胶唱片改成居中的整张唱片，角色头像做成正中的圆形标签（带白边和中心孔），「调整图片」可调圆标大小、缩放和位置',

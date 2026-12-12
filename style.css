@@ -394,7 +394,7 @@
 .sz-ia-foot span { font-size: 11.5px; color: var(--sz-sub); line-height: 1.4; }
 .sz-preview .sz-ia-on img { outline: 1.5px dashed rgba(43,45,49,.45); outline-offset: -1.5px; }
 /* 1.2.4 书架风格 */
-.sz-p-list { position: relative; }
+/* 1.2.6: .sz-page 已是 absolute 定位（可作风格菜单的定位容器），不能再覆盖成 relative，否则列表页高度随内容、无法滚动 */
 .sz-p-list.folder .sz-stylebtn { display: none; }
 .sz-stylebtn { height: 30px; padding: 0 11px; border-radius: 15px; border: 1px solid var(--sz-line); background: #fff; color: #555; font-size: 13px !important; box-shadow: 0 1px 4px rgba(20,24,32,.05); flex: none; }
 .sz-stylemenu { position: absolute; top: 48px; right: 12px; z-index: 20; background: #fff; border-radius: 14px; box-shadow: 0 10px 30px rgba(20,24,32,.16), 0 0 0 1px rgba(0,0,0,.04); padding: 6px; min-width: 150px; display: flex; flex-direction: column; }
@@ -499,3 +499,8 @@
 .sz-sv-campus.list .sz-cp-photo { width: 64px; height: 82px; }
 .sz-sv-campus.list .sz-cp-rows > span:nth-child(4) { display: none; }
 .sz-rc-lab.sz-face-tx + .sz-rc-hole { display: none; }
+/* 1.2.6 · 手机触摸滚动兜底（酒馆移动端 body 有 touch-action:none） */
+.sz-page { min-height: 0; }
+.sz-body { touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.sz-chips, .sz-seg-scroll, .sz-pals { touch-action: pan-x pan-y; }
+.sz-modal, .sz-img-scroll, .sz-pick .sz-tpls, .sz-cm-list { touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
