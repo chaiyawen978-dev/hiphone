@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.7';
+const VERSION = '1.2.8';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.8：书架记住你选的风格（摘录后、重开、刷新都不再变回默认）；摘录状态栏等代码内容时只保留文字，去掉代码和标签（旧摘录显示时也会清理）',
     '1.2.7：导出新增「校园卡片」模板；头像改成手动截取：在裁剪框里用手指拖动图片定位、双指或 +/− 缩放，所见即所得，截取结果自动保存并用在所有模板和书架上',
     '1.2.6：修复书架和文件夹列表在手机上无法往下滑动的问题',
     '1.2.4：书架右上新增「风格」切换：iOS 文件夹（默认）/ 实木书架 / 档案盒 / 唱片架 / 拍立得墙 / 校园卡片',
@@ -34,10 +35,32 @@ function S() {
     if (!all[MODULE] || typeof all[MODULE] !== 'object') all[MODULE] = {};
     const s = all[MODULE];
     const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'custom', sort: 'new', selBtn: true, lpWhole: false, retry429: true, chapShow: true, chapFmt: '第{n}章', ntTitle: 'none', ntTitleText: '', lastVoice: '', keepImgs: true, shelfView: 'grid', shelfSort: 'recent', shelfStyle: 'ios' };
+    if (!s._lsLoaded) { try { const ls = JSON.parse(localStorage.getItem('sz-shelf-prefs') || '{}'); for (const k of SHELF_KEYS) if (ls[k] !== undefined) s[k] = ls[k]; } catch (e) { /* */ } Object.defineProperty(s, '_lsLoaded', { value: true, enumerable: false, configurable: true }); }
     for (const k in d) if (s[k] === undefined) s[k] = d[k];
     return s;
 }
-function save() { try { ctx().saveSettingsDebounced(); } catch (e) { /* ignore */ } }
+const SHELF_KEYS = ['shelfStyle', 'shelfView', 'shelfSort'];
+function save() {
+    try { const s = ctx().extensionSettings[MODULE] || {}; const o = {}; for (const k of SHELF_KEYS) o[k] = s[k]; localStorage.setItem('sz-shelf-prefs', JSON.stringify(o)); } catch (e) { /* */ }
+    try { ctx().saveSettingsDebounced(); } catch (e) { /* ignore */ }
+}
+/* 去掉代码/HTML，只留文字（状态栏等） */
+function stripCode(t) {
+    t = String(t ?? '');
+    if (!/```|<\/?[a-zA-Z][^>]*>|&[a-z]+;|&#\d+;/.test(t)) return t;
+    t = t.replace(/```[a-zA-Z0-9_-]*[ \t]*\n?/g, '');
+    if (/<\/?[a-zA-Z][^>]*>|&[a-z]+;|&#\d+;/.test(t)) {
+        try {
+            const doc = new DOMParser().parseFromString('<body>' + t + '</body>', 'text/html');
+            doc.querySelectorAll('style,script,template,noscript').forEach(n => n.remove());
+            doc.querySelectorAll('br').forEach(n => n.replaceWith('\n'));
+            doc.querySelectorAll('p,div,li,tr,h1,h2,h3,h4,h5,h6,summary,details,section,blockquote,pre,table').forEach(n => { n.prepend('\n'); n.append('\n'); });
+            doc.querySelectorAll('td,th').forEach(n => n.append(' '));
+            t = doc.body.textContent || '';
+        } catch (e) { t = t.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<br\s*\/?>|<\/?(p|div|li|tr|h\d|summary|details|section|blockquote|pre|table)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); }
+    }
+    return t.replace(/`/g, '').replace(/[ \t\u00a0]+\n/g, '\n').replace(/\n[ \t\u00a0]+/g, '\n').replace(/\n{2,}/g, '\n').trim();
+}
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -138,7 +161,7 @@ const KV = {
     set: (k, v) => idb('readwrite', st => v == null ? st.delete(k) : st.put(v, k), KV_STORE),
 };
 let CACHE = null;
-async function loadAll() { CACHE = await DB.all(); return CACHE; }
+async function loadAll() { CACHE = await DB.all(); for (const x of CACHE) if (x && typeof x.text === 'string') x.text = stripCode(x.text); return CACHE; }
 async function saveEx(x) { await DB.put(x); if (CACHE) { const i = CACHE.findIndex(y => y.id === x.id); if (i >= 0) CACHE[i] = x; else CACHE.push(x); } renderPanel(); }
 
 /* ---------------- 模板 / 评论口吻 ---------------- */
@@ -469,7 +492,7 @@ function bindLongPress() {
 /* ---------------- 采集弹窗 ---------------- */
 async function openCapture(mesEl, presetText) {
     const info = mesInfo(mesEl);
-    const text = (presetText || mesPlainText(mesEl)).trim();
+    const text = stripCode(presetText || mesPlainText(mesEl)).trim();
     if (!text) { toast('这条消息没有文字', 'warning'); return; }
     try { window.getSelection()?.removeAllRanges(); } catch (e) { /* */ }
     const avP = toDataUrl(info.avatarSrc);
