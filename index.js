@@ -2,12 +2,15 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.6';
+const VERSION = '1.3.7';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.3.7', d: '2026-12-13', items: [
+        '摘录详情的「卡片模板」改成和读者评论一样的一排名字，点名字切换，下面只显示当前模板的小预览，不卡了',
+    ] },
     { v: '1.3.6', d: '2026-12-13', items: [
         '模板选择去掉分类，全部模板都在一排里左右滑动选择',
         '去掉选中模板的黑框和灰底，模板按原样显示；两边露出的也是真实模板预览',
@@ -3612,12 +3615,12 @@ async function openDirect(id, what, pick) {
         onDetailAct('gen', p.querySelector('.sz-gen'));
     }
     else if (what === 'img') {
-        const tp = p.querySelector('.sz-dcar'); setTimeout(() => tp?.scrollIntoView({ block: 'start', inline: 'start', behavior: 'smooth' }), 350); setTimeout(szFixX, 800);
+        const tp = p.querySelector('.sz-dtpl'); setTimeout(() => tp?.scrollIntoView({ block: 'start', inline: 'start', behavior: 'smooth' }), 350); setTimeout(szFixX, 800);
         setTimeout(() => runGen(curEx(), pick || S().tpl), 450);
     }
     else if (what === 'both') {
         // 1.3.4：摘录弹窗「一起生成」——固定图片+评论同时生成（模板不含评论时只出图），不改设置里的生成方式
-        const tp = p.querySelector('.sz-dcar'); setTimeout(() => tp?.scrollIntoView({ block: 'start', inline: 'start', behavior: 'smooth' }), 350); setTimeout(szFixX, 800);
+        const tp = p.querySelector('.sz-dtpl'); setTimeout(() => tp?.scrollIntoView({ block: 'start', inline: 'start', behavior: 'smooth' }), 350); setTimeout(szFixX, 800);
         setTimeout(() => runGen(curEx(), pick || S().tpl, 'both'), 450);
     }
     else if (what === 'cfirst') setTimeout(() => commentsFirst(curEx(), pick || S().tpl), 380);
@@ -3872,13 +3875,13 @@ function openDetail(id) { setTimeout(szFixX, 0); setTimeout(szFixX, 450);
     <div class="sz-imgs"></div>
   </section>
   <section class="sz-card">
-    <div class="sz-sec-head"><div class="sz-sec-title">卡片模板 <small class="sz-sec-sub sz-car-cnt"></small></div></div>
-    <div class="sz-dcar">${tplCarHtml()}</div>
+    <div class="sz-sec-title">卡片模板 <small class="sz-sec-sub">点名字切换，点预览看大图</small></div>
+    <div class="sz-seg sz-seg-scroll sz-dtpl">${TPLS.map(t => `<button type="button" data-act="tpl" data-t="${t.id}">${esc(t.short)}</button>`).join('')}</div>
+    <div class="sz-preview" data-act="pvbig" role="button" aria-label="看大图"><div class="sz-preview-in"></div></div>
     <div class="sz-tpl-name"></div>
     <div class="sz-dtn-bar"><button class="sz-tune-btn" data-act="tune" type="button">${ICON.palette}<span>调整颜色 / 字体</span></button></div>
     <div class="sz-gm-row"></div>
     <div class="sz-tune" hidden></div>
-    <div class="sz-preview"><div class="sz-preview-in"></div></div>
     <div class="sz-ia" hidden></div>
   </section>
   <div class="sz-foot-space"></div>
@@ -3900,15 +3903,9 @@ function openDetail(id) { setTimeout(szFixX, 0); setTimeout(szFixX, 450);
     };
     ['.sz-d-text', '.sz-d-note', '.sz-d-tags', '.sz-d-chap'].forEach(s => p.querySelector(s).addEventListener('change', autosave));
     go('detail'); p.querySelector('.sz-body').scrollTop = 0;
-    // 1.3.3：卡片模板改成左右滑动，每张都是这句话的实时预览
-    dcar?.destroy();
-    dcar = bindTplCar(p.querySelector('.sz-dcar'), { ex: curEx, cur: S().tpl, onChange: (id, i, n) => {
-        const c = p.querySelector('.sz-car-cnt'); if (c) c.textContent = n ? `${i + 1} / ${n}` : '';
-        if (id !== S().tpl) onDetailAct('tpl', { dataset: { t: id } });
-    } });
+    // 1.3.7：卡片模板改成一排名字（同读者评论），下面只画当前模板一张小预览
     renderDetailBits();
 }
-let dcar = null;
 function renderDetailBits() { setTimeout(szFixX, 0);
     const p = sheet.querySelector('.sz-p-detail'); const ex = curEx(); if (!ex) return;
     p.querySelector('.sz-dfav').innerHTML = ex.fav ? ICON.starF : ICON.star;
@@ -3918,8 +3915,8 @@ function renderDetailBits() { setTimeout(szFixX, 0);
     { const tn = tplOf(S().tpl); const pb = p.querySelector('.sz-png span'); if (pb) pb.textContent = genBtnText(S().tpl);
       const gr = p.querySelector('.sz-gm-row'); if (gr) gr.innerHTML = tn.voice ? `<div class="sz-seg sz-gm-seg">${Object.keys(GEN_MODES).map(k => `<button type="button" data-act="gmode" data-gm="${k}" class="${genMode() === k ? 'on' : ''}">${GEN_SHORT[k]}</button>`).join('')}</div><p class="sz-hint sz-gm-hint">${esc(GEN_HINT[genMode()])}</p>` : ''; }
     renderReply();
-    if (dcar && p.querySelector('.sz-dcar')) { dcar.sync(S().tpl); dcar.redrawAll(); }
-    { const vb = p.querySelector('.sz-voice button.on'), vs = vb?.parentElement; if (vb && vs) vs.scrollLeft = Math.max(0, vb.offsetLeft - (vs.clientWidth - vb.offsetWidth) / 2); }
+    p.querySelectorAll('.sz-dtpl button').forEach(b => b.classList.toggle('on', b.dataset.t === S().tpl));
+    for (const sel of ['.sz-voice', '.sz-dtpl']) { const vb = p.querySelector(sel + ' button.on'), vs = vb?.parentElement; if (vb && vs) vs.scrollLeft = Math.max(0, vb.offsetLeft - (vs.clientWidth - vb.offsetWidth) / 2); }
     renderTune();
     { const tv = tplOf(S().tpl).voice; p.querySelector('.sz-tpl-name').textContent = tplOf(S().tpl).name + (tv ? ` · 显示${VOICES[tv]}评论${commentsOf(ex, tv).length ? '' : '（还没生成）'}` : ' · 不含评论'); }
     renderComments(); renderPreview();
@@ -4193,21 +4190,31 @@ function renderComments() {
     const pb = p.querySelector('.sz-pend-box');
     if (pb) { const pt = V.pendingImg && tplOf(V.pendingImg); pb.innerHTML = pt && pt.voice === V.voice && list.length && !busy ? `<button class="sz-btn sz-btn-primary sz-wide sz-pend" data-act="pendimg">${ICON.img}<span>评论满意了，生成「${esc(pt.short)}」图片</span></button>` : ''; if (pb.innerHTML) g.classList.remove('sz-btn-primary'); }
 }
-let prevTimer = 0;
-function renderPreview() {
+let prevTimer = 0, prevDeb = 0;
+// 1.3.7：只画当前模板一张小预览；连续快速点名字时合并成最后一次再画
+function renderPreview() { if (prevDeb) return; prevDeb = setTimeout(() => { prevDeb = 0; drawPreview(); }, 60); }
+function drawPreview() {
     const p = sheet?.querySelector('.sz-p-detail'); const ex = curEx(); if (!p || !ex) return;
-    const wrap = p.querySelector('.sz-preview'), inner = p.querySelector('.sz-preview-in');
+    const wrap = p.querySelector('.sz-preview'), inner = p.querySelector('.sz-preview-in'); if (!wrap || !inner) return;
     inner.innerHTML = renderCard(ex, S().tpl, { preview: true });
     const card = inner.firstElementChild; card.setAttribute('style', cardStyle(S().tpl));
     applyImgAdj(card, S().tpl); renderImgAdj(card);
-    dcar?.redraw(S().tpl);
+    card.querySelectorAll('img').forEach(i => { i.draggable = false; });
     const fit = () => {
-        const w = wrap.clientWidth || 320; const sc = Math.min(1, w / CARD_W);
+        const w = wrap.parentElement?.clientWidth || 320; const ch = card.offsetHeight || 1;
+        const sc = Math.min(1, w / CARD_W, PV_MAX_H / ch);
         inner.style.transform = `scale(${sc})`; inner.style.width = CARD_W + 'px';
-        wrap.style.height = Math.ceil(card.offsetHeight * sc) + 'px';
+        wrap.style.width = Math.ceil(CARD_W * sc) + 'px'; wrap.style.height = Math.ceil(ch * sc) + 'px';
     };
     fit(); card.querySelectorAll('img').forEach(i => i.addEventListener('load', fit));
     clearTimeout(prevTimer); prevTimer = setTimeout(fit, 300);
+}
+const PV_MAX_H = 260;
+async function previewBig(ex, tplId) {
+    const v = imageViewer(tplOf(tplId).name);
+    let blob; try { blob = await cardToPng(ex, tplId, {}); }
+    catch (e) { console.warn('[书摘] 预览失败', e); v.close(); toast('预览失败：' + errText(e).slice(0, 80), 'error'); return; }
+    v.show(blob, imgName(ex, tplId), { tip: '长按图片也可以保存 / 分享' });
 }
 async function onDetailAct(act, b) {
     const ex = curEx(); if (!ex) return;
@@ -4218,6 +4225,7 @@ async function onDetailAct(act, b) {
         // 选模板只切换下方评论标签去看对应口吻，不会反过来改模板
         S().tpl = b.dataset.t; save(); const t = tplOf(b.dataset.t); if (t.voice && b.dataset.t !== 'custom') V.voice = t.voice; renderDetailBits();
     }
+    else if (act === 'pvbig') previewBig(ex, S().tpl);
     else if (act === 'chaphide') { ex.chapterHide = !ex.chapterHide; if (ex.chapterHide) ex.chapter = ''; await saveEx(ex); renderChapUi(); renderPreview(); }
     else if (act === 'tune') { V.tune = !V.tune; renderTune(); if (V.tune) setTimeout(() => sheet.querySelector('.sz-p-detail .sz-tune')?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'smooth' }), 30); setTimeout(szFixX, 400); }
     else if (act === 'gen') {
