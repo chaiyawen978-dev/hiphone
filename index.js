@@ -2,12 +2,15 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.4';
+const VERSION = '1.3.5';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.3.5', d: '2026-12-13', items: [
+        '修复选中长段落时不出现摘录按钮；长段落也能完整摘录',
+    ] },
     { v: '1.3.4', d: '2026-12-13', items: [
         '摘录弹窗新增「一起生成」：一边生成图片一边生成评论，评论到了自动放进图片',
     ] },
@@ -502,16 +505,42 @@ function addMesButtons(root = document) {
 }
 let lastSel = null; // { text, mesEl }
 let selBtn = null;
+const MES_SEL = '.mes, [mesid]';
+// 把一段 Range 转成文字并保留段落换行（Range.toString 会把 <p>/<br> 之间的换行丢掉）
+function rangeText(range, host) {
+    const box = document.createElement('div');
+    const cs = host ? getComputedStyle(host) : null;
+    box.style.cssText = `position:fixed;left:-99999px;top:0;width:${Math.max(200, host?.clientWidth || 400)}px;white-space:${cs?.whiteSpace || 'normal'};opacity:0;pointer-events:none;`;
+    box.appendChild(range.cloneContents()); document.body.appendChild(box);
+    const t = box.innerText || box.textContent || ''; box.remove();
+    return t;
+}
 function selInfo() {
     const sel = window.getSelection(); if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-    const text = sel.toString().replace(/\s+\n/g, '\n').trim(); if (!text) return null;
     const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
-    let mesEl = node?.closest?.('.mes, [mesid]');
-    if (!mesEl) { const a = sel.anchorNode?.parentElement?.closest?.('.mes, [mesid]'); if (a && a.contains(sel.focusNode)) mesEl = a; }
-    if (!mesEl) return null;
-    if (node.closest('textarea, input, .mes_edit')) return null;
-    return { text, mesEl, range };
+    if (!node || node.closest('textarea, input, .mes_edit, .sz-root')) return null;
+    const mesEl = node.closest?.(MES_SEL);
+    if (mesEl) {
+        const text = sel.toString().replace(/\s+\n/g, '\n').trim(); if (!text) return null;
+        return { text, mesEl, range, sel: range };
+    }
+    // 选区跨了多条消息（长段落往上拖选很容易拖进上一条）：只取占选区最多的那一条消息里的部分
+    const chat = node.closest?.('#chat') || (node.querySelector?.(MES_SEL) ? node : null); if (!chat) return null;
+    let best = null;
+    chat.querySelectorAll(MES_SEL).forEach(m => {
+        if (m.parentElement?.closest(MES_SEL) || !range.intersectsNode(m)) return;
+        const host = m.querySelector('.mes_text') || m;
+        const r = document.createRange(); r.selectNodeContents(host);
+        if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
+        if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
+        if (r.collapsed || !host.contains(r.commonAncestorContainer) && r.commonAncestorContainer !== host) return;
+        const n = r.toString().replace(/\s+/g, '').length;
+        if (n && (!best || n > best.n)) best = { n, m, r, host };
+    });
+    if (!best) return null;
+    const text = rangeText(best.r, best.host).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\s+\n/g, '\n').trim(); if (!text) return null;
+    return { text, mesEl: best.m, range: best.r, sel: range };
 }
 function ensureSelBtn() {
     if (selBtn) return selBtn;
@@ -541,19 +570,39 @@ function onSelChange() {
         const info = selInfo();
         if (!info) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!selInfo()) { hideSelBtn(); lastSel = null; } }, 350); return; }
         clearTimeout(hideTimer);
-        lastSel = info; placeSelBtn(info.range);
+        lastSel = info; placeSelBtn(info.sel);
     }, 180);
 }
 function placeSelBtn(range) {
     const b = ensureSelBtn();
     const rects = Array.from(range.getClientRects()).filter(r => r.width || r.height);
-    const r = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
+    const all = range.getBoundingClientRect();
     const vw = window.innerWidth, vh = (window.visualViewport?.height || window.innerHeight);
+    // 以拖动中的那个手柄（focus）为准；长选区的首行通常在屏幕外
+    const sel = window.getSelection();
+    let back = false;
+    try { back = !!sel?.focusNode && sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset && !range.collapsed; } catch (e) { /* */ }
+    const textR = rects.filter(r => r.height < 80); // 去掉整段 <p> 的大框，只留文字行
+    const pool = textR.length ? textR : rects;
+    const end = pool.length ? (back ? pool[0] : pool[pool.length - 1]) : all;
     b.classList.add('show');
     const bw = b.offsetWidth || 76, bh = b.offsetHeight || 34;
-    // 安卓系统的选择菜单在选区上方，按钮放在选区下方（放不下才放上方）
-    let top = r.bottom + 42; if (top + bh > vh - 8) top = Math.max(8, (rects[0] || r).top - bh - 12);
-    let left = clamp(r.left + r.width / 2 - bw / 2, 8, vw - bw - 8);
+    const vis = r => r.bottom > 0 && r.top < vh;
+    const fits = t => t >= 8 && t + bh <= vh - 8;
+    const short = all.top >= 0 && all.bottom <= vh;
+    let top;
+    if (short) {
+        // 短选区：安卓系统菜单在选区上方，按钮放在选区下方（放不下才放上方）
+        top = all.bottom + 42; if (!fits(top)) top = all.top - bh - 12;
+    } else if (vis(end)) {
+        // 长选区：系统菜单贴在屏幕底部/手柄旁，按钮放在手柄所在行的上方
+        top = back ? end.bottom + 42 : end.top - bh - 12;
+        if (!fits(top)) top = back ? end.top - bh - 12 : end.bottom + 42;
+    }
+    if (top == null || !fits(top)) top = 12; // 两头都看不见：钉在屏幕顶部，避开底部的系统菜单
+    top = clamp(top, 8, Math.max(8, vh - bh - 8));
+    const cx = vis(end) ? end.left + end.width / 2 : vw / 2;
+    const left = clamp(cx - bw / 2, 8, vw - bw - 8);
     b.style.top = top + 'px'; b.style.left = left + 'px';
 }
 
@@ -4950,7 +4999,7 @@ function init() {
     } catch (e) { /* ignore */ }
     document.addEventListener('selectionchange', onSelChange);
     bindLongPress(); bindMarks();
-    document.addEventListener('scroll', () => { if (selBtn?.classList.contains('show')) { const i = selInfo(); if (i) placeSelBtn(i.range); else hideSelBtn(); } }, true);
+    document.addEventListener('scroll', () => { if (selBtn?.classList.contains('show')) { const i = selInfo(); if (i) placeSelBtn(i.sel); else hideSelBtn(); } }, true);
     let tries = 0;
     const t = setInterval(() => { ui(); watch(); if ((document.getElementById('sz-settings') && document.getElementById('sz-wand') && mo) || ++tries > 30) clearInterval(t); }, 1000);
     setTimeout(showChangelog, 1400);
