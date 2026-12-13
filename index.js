@@ -2,12 +2,17 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.4.2', d: '2026-12-14', items: [
+        '修复只选了几段却把整条消息、上一条用户消息和状态栏一起摘进去',
+        '摘录内容只取选中的文字；选区跨到状态栏/小剧场时去掉面板部分，只在面板里选字仍可摘',
+        '点摘录按钮时用按钮出现那一刻的选区，安卓点按钮清掉选区也不会变',
+    ] },
     { v: '1.4.1', d: '2026-12-14', items: [
         '修复部分美化主题下长按选字后不出书摘按钮',
         '美化框、自定义面板里的文字选中后也能摘录',
@@ -592,10 +597,6 @@ function szSelSkipEl(n) {
     if (cs && cs.display === 'none') return true;
     return false;
 }
-function szTxtHidden(t) {
-    const p = t.parentElement; if (!p) return false;
-    try { const v = getComputedStyle(p).visibility; return v === 'hidden' || v === 'collapse'; } catch (e) { return false; }
-}
 function liveRangeText(host, range, explicit) {
     let out = '';
     const skip = explicit ? szSelSkipEl : szSkipEl;
@@ -630,39 +631,80 @@ function rangeText(range, host) { return cleanCaptured(liveRangeText(host, range
 // 选中文字只整理空白和分段，不再按「像状态栏」删行
 function normSel(t) { return String(t || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').split('\n').map(x => x.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n'); }
 function selRangeText(range, host) { return normSel(liveRangeText(host, range, true)); }
-/* 1.4.1：选区判定改为「宽进」——只要选中的文字落在 #chat 里任意一条 .mes 里（任意层级），就出按钮。
-   - 先按 1.4.0 的方式只取 .mes_text 里选中的部分（保留分段、去掉代码/思考）
-   - 选区不在 .mes_text 里（美化把正文放在别处、自定义 HTML 面板）→ 退回整条 .mes（去掉名字/时间/按钮/头像框）
-   - 上面都取不到字（主题的 visibility / 包裹层让遍历取空）→ 退回浏览器自己的 sel.toString()
-   - 只有选区整个落在真正的代码块 / 思考过程里才不出按钮
-   - 美化 iframe（同源 srcdoc）里的选区也能识别 */
+/* 1.4.2：选区 → 文字，只认选区本身。
+   - 从选区的公共祖先开始走 DOM，文字节点按 startOffset / endOffset 精确裁剪，块级元素各自成段
+   - 绝不退回整条 .mes / 其他消息；遍历取空时只用 sel.toString()（仍然只是选中的字）
+   - 状态栏 / 小剧场 / 折叠块 / 表格面板：选区整个在面板里 → 照摘（1.4.0 行为）；选区跨正文 + 面板 → 丢掉面板部分
+   - 面板判定不把美化的外层大包裹（占了整条正文的大部分）当状态栏（1.3.9 的问题）
+   - 消息只算选区真正覆盖到文字的那几条（用户消息也一样） */
 const SZ_MES_META = '.ch_name,.name_text,.mes_buttons,.extraMesButtons,.mes_edit_buttons,.mesIDDisplay,.mes_timer,.tokenCounterDisplay,.timestamp,.mes_timestamp,.avatar,.mesAvatarWrapper,.swipe_left,.swipe_right,.swipeRightBlock,.swipes-counter,.mes_reasoning_details,.mes_reasoning,.sz-root,ba-frame';
 const SZ_CODE_SEL = 'pre,.hljs,think,thinking,reasoning,.mes_reasoning,.mes_reasoning_details';
+// 真正的聊天消息 = #chat 的直接子元素（美化里自带的 .mes / [mesid] 不算）
 function szTopMes(n) {
-    if (!n || !n.closest) return null;
-    let m = n.closest('#chat .mes') || n.closest('#chat [mesid]');
-    // 嵌套的 .mes / [mesid]（美化里自带的同名元素）→ 取最外层那条真正的消息
-    while (m) { const up = m.parentElement && (m.parentElement.closest('#chat .mes') || m.parentElement.closest('#chat [mesid]')); if (!up) break; m = up; }
-    return m;
+    if (!n) return null;
+    if (n.nodeType !== 1) n = n.parentElement;
+    const chat = document.getElementById('chat'); if (!chat || !n || !chat.contains(n) || n === chat) return null;
+    while (n.parentElement && n.parentElement !== chat) n = n.parentElement;
+    return n.matches?.('.mes, [mesid]') ? n : null;
 }
 function szMesEditing(m) { return !!m.querySelector('.mes_edit_buttons:not([style*="none"]) textarea, textarea.edit_textarea'); }
-function szMesRangeText(range, m) {
-    // 整条 .mes 当宿主时去掉名字、时间、按钮等
-    let out = '';
-    try {
-        const r = range.cloneRange();
-        const all = document.createRange(); all.selectNodeContents(m);
-        if (r.compareBoundaryPoints(Range.START_TO_START, all) < 0) r.setStart(all.startContainer, all.startOffset);
-        if (r.compareBoundaryPoints(Range.END_TO_END, all) > 0) r.setEnd(all.endContainer, all.endOffset);
-        const tw = document.createTreeWalker(m, NodeFilter.SHOW_TEXT, { acceptNode: t => t.parentElement?.closest(SZ_MES_META + ',script,style,' + SZ_CODE_SEL) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
-        let t; while ((t = tw.nextNode())) {
-            if (!r.intersectsNode(t)) continue;
-            let x = t.data, a0 = 0, z0 = x.length;
-            if (t === r.startContainer) a0 = r.startOffset; if (t === r.endContainer) z0 = r.endOffset;
-            x = x.slice(a0, z0); if (x && !szTxtHidden(t)) out += x;
-        }
-    } catch (e) { /* */ }
-    return normSel(out);
+// 面板（状态栏 / 小剧场 / 折叠 / 表格）：只在选区跨出面板时才丢
+function szPanelEl(n) {
+    const tag = n.localName;
+    if (/^(details|summary|table)$/.test(tag)) return true;
+    let hit = SZ_JUNK_TAGS.test(tag) || /status|state[-_]?bar/i.test(tag);
+    if (!hit && /status|state-?bar|statebar|stbar|theater|theatre|xiaojuchang|juchang/i.test((n.getAttribute('class') || '') + ' ' + (n.id || ''))) hit = true;
+    if (!hit && /^(DIV|SECTION|ASIDE|FIELDSET)$/.test(n.tagName) && /border|background|box-shadow/i.test(n.getAttribute('style') || '') && looksStatus(n.textContent)) hit = true;
+    if (!hit) return false;
+    // 美化外层大包裹（占了正文的大部分）不算面板
+    const host = n.closest('.mes_text') || n.ownerDocument.body; if (!host || host === n) return false;
+    const all = (host.textContent || '').replace(/\s+/g, '').length, mine = (n.textContent || '').replace(/\s+/g, '').length;
+    return !(all && mine / all > 0.6);
+}
+function szHardSkip(n) {
+    if (n.matches(SZ_SEL_SKIP) || n.matches(SZ_MES_META)) return true;
+    if (/^(think|thinking|reasoning|reflection|ba-frame)$/i.test(n.localName)) return true;
+    if (n.hidden) return true;
+    let cs = null; try { cs = n.ownerDocument.defaultView.getComputedStyle(n); } catch (e) { /* */ }
+    return !!(cs && cs.display === 'none');
+}
+function szTxtHidden(t) {
+    const p = t.parentElement; if (!p) return false;
+    try { const v = p.ownerDocument.defaultView.getComputedStyle(p).visibility; return v === 'hidden' || v === 'collapse'; } catch (e) { return false; }
+}
+// 只取选区里的字；返回 { text, mes: 有字的消息 }
+function szRangeExtract(range) {
+    let out = ''; const mes = new Set();
+    const cac = range.commonAncestorContainer;
+    const root = cac.nodeType === 1 ? cac : cac.parentElement; if (!root) return { text: '', mes: [] };
+    const win = root.ownerDocument.defaultView;
+    const disp = el => { try { return win.getComputedStyle(el).display || ''; } catch (e) { return ''; } };
+    const isPre = el => { try { return /pre/.test(win.getComputedStyle(el).whiteSpace || ''); } catch (e) { return false; } };
+    const txt = n => {
+        let s = n.data, a = 0, z = s.length;
+        if (n === range.startContainer) a = range.startOffset;
+        if (n === range.endContainer) z = range.endOffset;
+        s = s.slice(a, z); if (!s || szTxtHidden(n)) return;
+        if (s.trim()) { const m = szTopMes(n); if (m) mes.add(m); }
+        out += n.parentElement && isPre(n.parentElement) ? s : s.replace(/[\n\r\t ]+/g, ' ');
+    };
+    const rec = n => {
+        try { if (!range.intersectsNode(n)) return; } catch (e) { return; }
+        if (n.nodeType === 3) return txt(n);
+        if (n.nodeType !== 1) return;
+        if (n.tagName === 'BR') { out += '\n'; return; }
+        if (szHardSkip(n) || szPanelEl(n)) return; // 公共祖先以下的面板 = 选区跨出了面板 → 丢
+        const m = n.parentElement && n.parentElement.id === 'chat' ? n : null;
+        if (m && szMesEditing(m)) return;
+        const blk = SZ_BLOCK.test(n.tagName) || /^(block|list-item|flex|grid|table)/.test(disp(n));
+        if (blk) out += '\n';
+        for (const c of n.childNodes) rec(c);
+        if (blk) out += '\n';
+        else if (/^(TD|TH)$/.test(n.tagName)) out += ' ';
+    };
+    if (cac.nodeType === 3) txt(cac);
+    else for (const c of root.childNodes) rec(c);
+    return { text: normSel(out), mes: [...mes] };
 }
 function selInfoDoc(sel, frame) {
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
@@ -670,39 +712,35 @@ function selInfoDoc(sel, frame) {
     const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
     if (!node) return null;
+    if (node.closest('textarea, input, [contenteditable="true"], .mes_edit, .sz-root')) return null;
+    // 选区整个落在真正的代码块 / 思考过程里 → 不出按钮
+    if (node.closest(SZ_CODE_SEL)) return null;
+    let mesEls, text;
+    const ex = szRangeExtract(range);
     if (frame) {
         // 美化 iframe 里的选区：属于 iframe 所在的那条消息
         const m = szTopMes(frame); if (!m || szMesEditing(m)) return null;
-        if (node.closest?.('textarea, input, [contenteditable="true"], ' + SZ_CODE_SEL)) return null;
-        return { text: raw, mesEl: m, mesEls: [m], range, sel: range, frame, at: Date.now() };
+        mesEls = [m]; text = ex.text || raw;
+    } else {
+        const chat = document.getElementById('chat'); if (!chat) return null;
+        if (!chat.contains(node) && !node.contains(chat)) return null;
+        mesEls = ex.mes.filter(m => !szMesEditing(m));
+        text = ex.text;
+        if (!text) {
+            // 遍历取不到字：只用浏览器给的选中文字，绝不退回整条消息
+            const a = szTopMes(range.startContainer), z = szTopMes(range.endContainer);
+            mesEls = [...new Set([a, z].filter(Boolean))].filter(m => !szMesEditing(m));
+            text = raw;
+        }
+        if (!mesEls.length) return null;
     }
-    if (node.closest('textarea, input, [contenteditable="true"], .mes_edit, .sz-root')) return null;
-    const chat = document.getElementById('chat'); if (!chat) return null;
-    if (!chat.contains(node) && !node.contains(chat)) return null;
-    // 选区整个落在真正的代码块 / 思考过程里 → 不出按钮
-    if (node.closest(SZ_CODE_SEL)) return null;
-    const own = szTopMes(node);
-    let mes;
-    if (own) mes = [own];
-    else mes = [...chat.querySelectorAll('.mes')].filter(m => !m.parentElement?.closest('.mes')).filter(m => { try { return range.intersectsNode(m); } catch (e) { return false; } });
-    const parts = [];
-    for (const m of mes) {
-        if (szMesEditing(m)) continue;
-        let t = '';
-        const h = m.querySelector('.mes_text');
-        let inText = false; try { inText = !!h && range.intersectsNode(h); } catch (e) { /* */ }
-        if (inText) t = selRangeText(range, h);
-        if (!t) t = szMesRangeText(range, m);
-        if (t) parts.push({ m, t, n: t.replace(/\s+/g, '').length });
+    // 作者：选区里字最多的那条（通常是角色消息）
+    let best = mesEls[0];
+    if (mesEls.length > 1) {
+        let bn = -1;
+        for (const m of mesEls) { let n = 0; try { const r = range.cloneRange(), all = document.createRange(); all.selectNodeContents(m); if (r.compareBoundaryPoints(Range.START_TO_START, all) < 0) r.setStart(all.startContainer, all.startOffset); if (r.compareBoundaryPoints(Range.END_TO_END, all) > 0) r.setEnd(all.endContainer, all.endOffset); n = r.toString().replace(/\s+/g, '').length; } catch (e) { /* */ } if (n > bn) { bn = n; best = m; } }
     }
-    if (!parts.length) {
-        // 遍历取不到字，但选区确实在某条消息里：直接用浏览器给的选中文字
-        const m = own || szTopMes(sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement) || szTopMes(sel.focusNode?.nodeType === 1 ? sel.focusNode : sel.focusNode?.parentElement);
-        if (!m || szMesEditing(m)) return null;
-        parts.push({ m, t: raw, n: raw.length });
-    }
-    const best = parts.reduce((x, y) => (y.n > x.n ? y : x));
-    return { text: parts.map(x => x.t).join('\n'), mesEl: best.m, mesEls: parts.map(x => x.m), range, sel: range, at: Date.now() };
+    return { text, mesEl: best, mesEls, range, sel: range, frame, at: Date.now() };
 }
 let selFrame = null; // 最近一次有选区的美化 iframe
 function selInfo() {
@@ -735,28 +773,33 @@ function ensureSelBtn() {
     if (selBtn) return selBtn;
     selBtn = el(`<div id="sz-selbtn" role="toolbar"><button type="button" data-k="cap">摘录</button></div>`);
     document.body.appendChild(selBtn);
-    let snap = null, snapAt = 0;
-    // pointerdown 时先记住选区（安卓点按钮可能会清掉选区），click 时再打开，避免“幽灵点击”点到弹窗遮罩
-    selBtn.addEventListener('pointerdown', e => { e.preventDefault(); snap = lastSel || snap; snapAt = Date.now(); });
-    selBtn.addEventListener('mousedown', e => e.preventDefault());
+    // 1.4.2：用按钮出现时缓存的选区文字（btnSel）。安卓点按钮会清掉/改动选区，按下后不再重新计算
+    const freeze = e => { if (e.cancelable && e.type !== 'touchstart') e.preventDefault(); btnPressAt = Date.now(); };
+    selBtn.addEventListener('pointerdown', freeze);
+    selBtn.addEventListener('touchstart', freeze, { passive: true });
+    selBtn.addEventListener('mousedown', e => { e.preventDefault(); btnPressAt = Date.now(); });
     selBtn.addEventListener('click', e => {
         e.preventDefault(); e.stopPropagation();
-        const info = (Date.now() - snapAt < 3000 && snap) || lastSel; snap = null;
-        const k = e.target.closest('[data-k]')?.dataset.k || 'cap';
-        const r = selBtn.getBoundingClientRect();
+        const info = btnSel && Date.now() - btnSel.at < 60000 ? btnSel : null;
+        btnPressAt = 0;
         hideSelBtn();
-        if (!info) return;
+        if (!info || !info.text) return;
+        btnSel = null; lastSel = null;
         openCapture(info.mesEl, info.text);
     });
     return selBtn;
 }
 function hideSelBtn() { if (selBtn) selBtn.classList.remove('show'); }
 let selTimer = 0, hideTimer = 0;
+let btnSel = null, btnPressAt = 0; // 按钮出现时缓存的选区（文字已算好）；按下按钮的时间
+const szPressing = () => btnPressAt && Date.now() - btnPressAt < 1500;
 function selCheck() {
+    if (szPressing()) return; // 正在点按钮：选区可能已被系统改掉，保持缓存
     const info = selInfo();
-    if (!info) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!selInfo()) { hideSelBtn(); lastSel = null; } }, 350); return; }
+    if (!info) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (szPressing()) return; if (!selInfo()) { hideSelBtn(); lastSel = null; } }, 350); return; }
     clearTimeout(hideTimer);
-    lastSel = info; placeSelBtn(info.sel, info.frame);
+    lastSel = info; btnSel = { text: info.text, mesEl: info.mesEl, mesEls: info.mesEls, at: Date.now() };
+    placeSelBtn(info.sel, info.frame);
 }
 function onSelChange() {
     if (!S().selBtn) return;
@@ -5371,7 +5414,7 @@ function init() {
         e.preventDefault(); e.stopPropagation();
         const mes = b.closest('.mes'); if (!mes) return;
         // 1.3.9：先选了文字再点消息上的摘录（点按钮时选区可能已被清掉）→ 只摘选中的部分，不再整条
-        const si = selInfo() || (lastSel && Date.now() - (lastSel.at || 0) < 15000 ? lastSel : null);
+        const si = selInfo() || (btnSel && Date.now() - btnSel.at < 15000 ? btnSel : null);
         openCapture(mes, si && si.mesEls?.includes(mes) ? si.text : '');
     }, true);
     const chat = () => document.getElementById('chat');
@@ -5389,7 +5432,7 @@ function init() {
     ['touchend', 'pointerup', 'mouseup', 'contextmenu'].forEach(t => document.addEventListener(t, e => { if (e.target?.closest?.('#chat')) selKick(); }, { passive: true }));
     szHookFrames();
     bindLongPress(); bindMarks();
-    document.addEventListener('scroll', () => { if (selBtn?.classList.contains('show')) { const i = selInfo(); if (i) placeSelBtn(i.sel, i.frame); else hideSelBtn(); } }, true);
+    document.addEventListener('scroll', () => { if (selBtn?.classList.contains('show') && !szPressing()) { const i = selInfo(); if (i) placeSelBtn(i.sel, i.frame); else hideSelBtn(); } }, true);
     let tries = 0;
     const t = setInterval(() => { ui(); watch(); if ((document.getElementById('sz-settings') && document.getElementById('sz-wand') && mo) || ++tries > 30) clearInterval(t); }, 1000);
     setTimeout(showChangelog, 1400);
