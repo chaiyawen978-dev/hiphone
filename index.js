@@ -2,12 +2,17 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.8';
+const VERSION = '1.3.9';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.3.9', d: '2026-12-14', items: [
+        '选几段就只截那几段，不会再把整条消息和代码一起截进去',
+        '截图保留分段',
+        '新增名字打码/替换（用户和角色分别设置，可打码或改成 user/char 或自定义）',
+    ] },
     { v: '1.3.8', d: '2026-12-13', items: [
         '摘录详情底部新增「生成评论并导出」，一步生成当前平台评论并导出图片',
     ] },
@@ -146,22 +151,48 @@ function save() {
     try { const s = ctx().extensionSettings[MODULE] || {}; const o = {}; for (const k of SHELF_KEYS) o[k] = s[k]; localStorage.setItem('sz-shelf-prefs', JSON.stringify(o)); } catch (e) { /* */ }
     try { ctx().saveSettingsDebounced(); } catch (e) { /* ignore */ }
 }
-/* 去掉代码/HTML，只留文字（状态栏等） */
+/* 去掉代码/HTML，只留文字（1.3.9：代码块、思考、折叠块、状态栏、样式脚本整块删掉，不再只删标记留下内容） */
+const SZ_JUNK_TAGS = /^(think|thinking|reasoning|reflection|analysis|status|statusbar|status_bar|state|stat|statblock|vars?|variables?|update|updatevariable|memo|summary|details|options?|choices?|hidden|meta|info|panel|tableedit|table_edit|snow|time_bar|timebar)$/i;
 function stripCode(t) {
     t = String(t ?? '');
-    if (!/```|<\/?[a-zA-Z][^>]*>|&[a-z]+;|&#\d+;/.test(t)) return t;
-    t = t.replace(/```[a-zA-Z0-9_-]*[ \t]*\n?/g, '');
+    if (!/```|<\/?[a-zA-Z][^>]*>|&[a-z]+;|&#\d+;|<!--/.test(t)) return t;
+    t = t.replace(/```[\s\S]*?(```|$)/g, '\n').replace(/<!--[\s\S]*?(-->|$)/g, '');
+    t = t.replace(/<(think|thinking|reasoning|reflection|details|style|script|pre|code|table|statusbar|status|state|update|updatevariable|tableedit)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '\n');
+    t = t.replace(/^[\s\S]*?<\/(think|thinking|reasoning)>/i, '');
     if (/<\/?[a-zA-Z][^>]*>|&[a-z]+;|&#\d+;/.test(t)) {
         try {
             const doc = new DOMParser().parseFromString('<body>' + t + '</body>', 'text/html');
-            doc.querySelectorAll('style,script,template,noscript').forEach(n => n.remove());
+            doc.querySelectorAll('style,script,template,noscript,pre,code,details,table,iframe,svg,canvas,button,input,textarea,select,img,video,audio').forEach(n => n.remove());
+            doc.body.querySelectorAll('*').forEach(n => {
+                if (!n.isConnected) return;
+                const tag = n.localName;
+                if (SZ_JUNK_TAGS.test(tag) || /status|state[-_]?bar|^var/i.test(tag) || /display\s*:\s*none|visibility\s*:\s*hidden/i.test(n.getAttribute('style') || '') || n.hidden) { n.remove(); return; }
+                if (/^(div|section|aside|fieldset|span)$/.test(tag) && /status|state|bar\b|panel/i.test(n.className + ' ' + n.id)) { n.remove(); return; }
+                if (/^(div|section|aside|fieldset)$/.test(tag) && /border|background|box-shadow/i.test(n.getAttribute('style') || '') && looksStatus(n.textContent)) n.remove();
+            });
             doc.querySelectorAll('br').forEach(n => n.replaceWith('\n'));
-            doc.querySelectorAll('p,div,li,tr,h1,h2,h3,h4,h5,h6,summary,details,section,blockquote,pre,table').forEach(n => { n.prepend('\n'); n.append('\n'); });
+            doc.querySelectorAll('p,div,li,tr,h1,h2,h3,h4,h5,h6,summary,section,blockquote,q,dd,dt,article,header,footer,aside,center').forEach(n => { n.prepend('\n'); n.append('\n'); });
             doc.querySelectorAll('td,th').forEach(n => n.append(' '));
             t = doc.body.textContent || '';
         } catch (e) { t = t.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, '').replace(/<br\s*\/?>|<\/?(p|div|li|tr|h\d|summary|details|section|blockquote|pre|table)\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); }
     }
     return t.replace(/`/g, '').replace(/[ \t\u00a0]+\n/g, '\n').replace(/\n[ \t\u00a0]+/g, '\n').replace(/\n{2,}/g, '\n').trim();
+}
+// 像状态栏的一行 / 一块：多个「键：值」、多个「|」分隔、或整行【…】里带分隔
+function looksStatus(t) {
+    t = String(t || '').trim(); if (!t) return false;
+    const kv = (t.match(/(^|[\s|｜·•,，;；【\[])[\u4e00-\u9fa5A-Za-z\u{1F300}-\u{1FAFF}\u2600-\u27BF]{1,8}\s*[:：]\s*(?![“「『"'\s])\S/gu) || []).length;
+    const bars = (t.match(/[|｜]/g) || []).length;
+    if (bars >= 2) return true;
+    if (kv >= 3) return true;
+    if (kv >= 2 && Array.from(t).length < 80 && !/[。！？!?…]$/.test(t)) return true;
+    if (/^[【\[][^【】\[\]]*[】\]]$/.test(t) && (kv >= 1 || bars >= 1 || /\d{1,2}[:：]\d{2}|\d{4}[年\-/.]/.test(t))) return true;
+    return false;
+}
+// 采集到的文字统一整理：去代码 / 标签，按段落拆开，每段一行，去掉像状态栏的行
+function cleanCaptured(t) {
+    t = stripCode(String(t || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' '));
+    return t.split('\n').map(x => x.replace(/[ \t]+/g, ' ').trim()).filter(x => x && !looksStatus(x) && !/^[-=_*~·•]{3,}$/.test(x)).join('\n');
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
@@ -432,8 +463,10 @@ function cardStyle(id) {
 }
 
 /* ---------------- 读消息信息 ---------------- */
-function charNameFallback() { const c = ctx(); try { return c.name2 || c.characters?.[c.characterId]?.name || '角色'; } catch (e) { return '角色'; } }
-function userName() { try { return ctx().name1 || '我'; } catch (e) { return '我'; } }
+function charNameFallback() { if (MASK_RT) return MASK_RT.c; return charNameRaw(); }
+function charNameRaw() { const c = ctx(); try { return c.name2 || c.characters?.[c.characterId]?.name || '角色'; } catch (e) { return '角色'; } }
+function userName() { if (MASK_RT) return MASK_RT.u; return userNameRaw(); }
+function userNameRaw() { try { return ctx().name1 || '我'; } catch (e) { return '我'; } }
 function chatTitle() {
     const c = ctx(); let id = '';
     try { id = (typeof c.getCurrentChatId === 'function' ? c.getCurrentChatId() : c.chatId) || ''; } catch (e) { /* */ }
@@ -503,6 +536,12 @@ function mesPlainText(mesEl) {
     const t = mesEl.querySelector('.mes_text') || mesEl; if (!t) return '';
     return (t.innerText || t.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim();
 }
+// 整条消息（点消息上的摘录按钮、没有选字时）：同样去掉代码 / 状态栏，保留分段
+function mesWholeText(mesEl) {
+    const h = mesEl.querySelector('.mes_text'); if (!h) return cleanCaptured(mesPlainText(mesEl));
+    const r = document.createRange(); r.selectNodeContents(h);
+    return rangeText(r, h);
+}
 
 /* ---------------- 采集：消息按钮 + 选中文字浮动按钮 ---------------- */
 function addMesButtons(root = document) {
@@ -516,41 +555,70 @@ function addMesButtons(root = document) {
 let lastSel = null; // { text, mesEl }
 let selBtn = null;
 const MES_SEL = '.mes, [mesid]';
-// 把一段 Range 转成文字并保留段落换行（Range.toString 会把 <p>/<br> 之间的换行丢掉）
-function rangeText(range, host) {
-    const box = document.createElement('div');
-    const cs = host ? getComputedStyle(host) : null;
-    box.style.cssText = `position:fixed;left:-99999px;top:0;width:${Math.max(200, host?.clientWidth || 400)}px;white-space:${cs?.whiteSpace || 'normal'};opacity:0;pointer-events:none;`;
-    box.appendChild(range.cloneContents()); document.body.appendChild(box);
-    const t = box.innerText || box.textContent || ''; box.remove();
-    return t;
+/* 1.3.9：选区 → 文字。直接走聊天里的真实 DOM，只取选区覆盖到的那部分：
+   - 只读每条消息的正文 .mes_text（不会带上名字、时间、思考过程）
+   - 跳过代码块 / 折叠块 / 表格 / 隐藏元素（正则隐藏、display:none）/ 状态栏 / 样式脚本 / 美化 iframe
+   - 段落（<p> / <div> / <br> / 换行）各自成段 */
+const SZ_SKIP_SEL = 'pre,code,script,style,template,noscript,iframe,svg,canvas,button,input,textarea,select,details,summary,table,img,video,audio,object,embed,hr,.hljs,.code-copy,.mes_reasoning,.mes_reasoning_details,.sz-root';
+const SZ_BLOCK = /^(P|DIV|LI|UL|OL|DL|DD|DT|H[1-6]|BLOCKQUOTE|SECTION|ARTICLE|HEADER|FOOTER|FIGURE|FIGCAPTION|TR|ASIDE|MAIN|CENTER|ADDRESS|NAV|FORM|FIELDSET)$/;
+function szSkipEl(n) {
+    if (n.matches(SZ_SKIP_SEL)) return true;
+    const tag = n.localName;
+    if (SZ_JUNK_TAGS.test(tag) || /status|state[-_]?bar/i.test(tag)) return true;
+    if (n.hidden || n.getAttribute('aria-hidden') === 'true' && !n.textContent.trim()) return true;
+    let cs = null; try { cs = getComputedStyle(n); } catch (e) { /* */ }
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse' || (cs.position === 'absolute' && (parseFloat(cs.opacity) === 0)))) return true;
+    if (/^(DIV|SECTION|ASIDE|FIELDSET|SPAN)$/.test(n.tagName) && /status|state-?bar|statebar|stbar/i.test((n.getAttribute('class') || '') + ' ' + (n.id || ''))) return true;
+    if (/^(DIV|SECTION|ASIDE|FIELDSET)$/.test(n.tagName) && /border|background|box-shadow/i.test(n.getAttribute('style') || '') && looksStatus(n.textContent)) return true;
+    return false;
 }
+function liveRangeText(host, range) {
+    let out = '';
+    const pre = /pre/.test(getComputedStyle(host).whiteSpace || '');
+    const rec = n => {
+        try { if (!range.intersectsNode(n)) return; } catch (e) { return; }
+        if (n.nodeType === 3) {
+            let s = n.data, a = 0, z = s.length;
+            if (n === range.startContainer) a = range.startOffset;
+            if (n === range.endContainer) z = range.endOffset;
+            s = s.slice(a, z);
+            out += pre ? s : s.replace(/[\n\r\t ]+/g, ' ');
+            return;
+        }
+        if (n.nodeType !== 1) return;
+        if (n.tagName === 'BR') { out += '\n'; return; }
+        if (szSkipEl(n)) return;
+        const blk = SZ_BLOCK.test(n.tagName) || /^(block|list-item|flex|grid|table)/.test((() => { try { return getComputedStyle(n).display; } catch (e) { return ''; } })());
+        if (blk) out += '\n';
+        for (const c of n.childNodes) rec(c);
+        if (blk) out += '\n';
+    };
+    for (const c of host.childNodes) rec(c);
+    return out;
+}
+function rangeText(range, host) { return cleanCaptured(liveRangeText(host, range)); }
 function selInfo() {
     const sel = window.getSelection(); if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
     if (!node || node.closest('textarea, input, .mes_edit, .sz-root')) return null;
-    const mesEl = node.closest?.(MES_SEL);
-    if (mesEl) {
-        const text = sel.toString().replace(/\s+\n/g, '\n').trim(); if (!text) return null;
-        return { text, mesEl, range, sel: range };
+    // 选区所在的每条消息正文（跨消息拖选时按聊天顺序全取，只取选中的部分）
+    const own = node.closest?.(MES_SEL);
+    let hosts;
+    if (own) hosts = [own.querySelector('.mes_text')].filter(Boolean);
+    else {
+        const chat = node.closest?.('#chat') || (node.querySelector?.('#chat .mes_text, .mes_text') ? node : null); if (!chat) return null;
+        hosts = [...chat.querySelectorAll('.mes_text')];
     }
-    // 选区跨了多条消息（长段落往上拖选很容易拖进上一条）：只取占选区最多的那一条消息里的部分
-    const chat = node.closest?.('#chat') || (node.querySelector?.(MES_SEL) ? node : null); if (!chat) return null;
-    let best = null;
-    chat.querySelectorAll(MES_SEL).forEach(m => {
-        if (m.parentElement?.closest(MES_SEL) || !range.intersectsNode(m)) return;
-        const host = m.querySelector('.mes_text') || m;
-        const r = document.createRange(); r.selectNodeContents(host);
-        if (range.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(range.startContainer, range.startOffset);
-        if (range.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(range.endContainer, range.endOffset);
-        if (r.collapsed || !host.contains(r.commonAncestorContainer) && r.commonAncestorContainer !== host) return;
-        const n = r.toString().replace(/\s+/g, '').length;
-        if (n && (!best || n > best.n)) best = { n, m, r, host };
-    });
-    if (!best) return null;
-    const text = rangeText(best.r, best.host).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\s+\n/g, '\n').trim(); if (!text) return null;
-    return { text, mesEl: best.m, range: best.r, sel: range };
+    const parts = [];
+    for (const h of hosts) {
+        const m = h.closest(MES_SEL); if (!m || m.querySelector('.mes_edit_buttons:not([style*="none"]) textarea')) continue;
+        try { if (!range.intersectsNode(h)) continue; } catch (e) { continue; }
+        const t = rangeText(range, h); if (t) parts.push({ m, t, n: t.replace(/\s+/g, '').length });
+    }
+    if (!parts.length) return null;
+    const best = parts.reduce((a, b) => (b.n > a.n ? b : a));
+    return { text: parts.map(x => x.t).join('\n'), mesEl: best.m, mesEls: parts.map(x => x.m), range, sel: range, at: Date.now() };
 }
 function ensureSelBtn() {
     if (selBtn) return selBtn;
@@ -633,7 +701,7 @@ function lpStart(e) {
         lpFired = Date.now();
         try { navigator.vibrate?.(15); } catch (er) { /* */ }
         const sel = selInfo && selInfo();
-        const pre = sel && m.contains(sel.range.commonAncestorContainer) && sel.text && sel.text.length > 6 ? sel.text : null;
+        const pre = sel && sel.mesEls.includes(m) && sel.text && sel.text.length > 6 ? sel.text : null;
         hideSelBtn();
         openCapture(m, pre);
     }, 520);
@@ -656,7 +724,7 @@ function bindLongPress() {
         const m = e.target.closest?.('.mes, [mesid]'); if (!m || e.target.closest('textarea, input, .sz-root')) return;
         if (Date.now() - lpFired < 1500) { e.preventDefault(); return; }
         lpCancel(); lpFired = Date.now(); e.preventDefault();
-        setTimeout(() => { const sel = selInfo(); const pre = sel && m.contains(sel.range.commonAncestorContainer) && sel.text.length > 6 ? sel.text : null; hideSelBtn(); openCapture(m, pre); }, 60);
+        setTimeout(() => { const sel = selInfo(); const pre = sel && sel.mesEls.includes(m) && sel.text.length > 6 ? sel.text : null; hideSelBtn(); openCapture(m, pre); }, 60);
     }, true);
 }
 
@@ -838,7 +906,7 @@ async function quoteBookPng(name, list, cover) {
 /* ---------------- 采集弹窗 ---------------- */
 async function openCapture(mesEl, presetText) {
     const info = mesInfo(mesEl);
-    const text = stripCode(presetText || mesPlainText(mesEl)).trim();
+    const text = presetText ? cleanCaptured(presetText) : mesWholeText(mesEl);
     if (!text) { toast('这条消息没有文字', 'warning'); return; }
     try { window.getSelection()?.removeAllRanges(); } catch (e) { /* */ }
     const avP = toDataUrl(info.avatarSrc);
@@ -1170,7 +1238,7 @@ async function generateComments(ex, voice, onStatus) {
 }
 
 /* ---------------- 卡片渲染（预览与导出同一份 HTML + CSS） ---------------- */
-function paras(t) { return String(t).split(/\n+/).map(x => x.trim()).filter(Boolean).map(x => `<p>${esc(x)}</p>`).join(''); }
+function paras(t) { return String(t).split(/\n+/).map(x => x.trim()).filter(Boolean).map(x => `<p class="szp">${esc(x)}</p>`).join(''); }
 function cAv(name, src, cls) { return `<span class="${cls}">${src ? `<img src="${esc(src)}" alt="">` : `<i style="${avColor(name)}">${esc(Array.from(String(name || '?'))[0] || '?')}</i>`}</span>`; }
 function commentsOf(ex, voice) { return (voice && ex.comments?.[voice]?.list) || []; }
 function asciiHandle(name, seed) {
@@ -1209,15 +1277,18 @@ const SVG = {
 };
 function mdParas(t) { return String(t).split(/\n+/).map(x => x.trim()).filter(Boolean).map(x => `<p>${esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</p>`).join(''); }
 function splitSubs(text, max = 17, maxLines = 9) {
-    const t = String(text).replace(/[「」“”"『』]/g, '').replace(/\s+/g, ' ').trim();
-    const parts = t.split(/(?<=[。！？!?…；;，,、—\n])/).map(x => x.trim()).filter(Boolean);
+    // 1.3.9：先按原文分段，每段从新的一行开始，不和上一段拼在一行
+    const t = String(text).replace(/[「」“”"『』]/g, '').replace(/[ \t]+/g, ' ').trim();
+    const parts = t.split(/\n+/).flatMap(pg => { const a = pg.trim().split(/(?<=[。！？!?…；;，,、—])/).map(x => x.trim()).filter(Boolean); if (a.length) a[a.length - 1] += '\n'; return a; });
     const out = []; let cur = '';
     const push = x => { x = x.replace(/[，,。、；;]+$/, '').trim(); if (x) out.push(x); };
     for (let p of parts) {
+        const brk = p.endsWith('\n'); p = p.replace(/\n$/, '');
         if (cur && Array.from(cur + p).length > max) { push(cur); cur = ''; }
         // 没有标点的超长句子硬切
         while (Array.from(cur + p).length > max * 1.5) { const a = Array.from(cur + p); push(a.slice(0, max).join('')); p = a.slice(max).join(''); cur = ''; }
         cur += p;
+        if (brk) { push(cur); cur = ''; }
     }
     if (cur) push(cur);
     if (out.length > maxLines) { out.length = maxLines; out[maxLines - 1] = out[maxLines - 1].replace(/[…。！？!?]+$/, '') + '……'; }
@@ -1230,7 +1301,7 @@ function fullAvatarUrl(ex) {
     if (m) return (m[1] === 'avatar' ? '/characters/' : '/User Avatars/') + m[2];
     if (src && !src.startsWith('data:') && !/thumbnail/i.test(src)) return src;
     if (ex.isUser) return '';
-    try { const c = (ctx().characters || []).find(x => x?.name === ex.charName); if (c?.avatar && c.avatar !== 'none') return '/characters/' + encodeURIComponent(c.avatar); } catch (e) { /* */ }
+    try { const c = (ctx().characters || []).find(x => x?.name === (ex._nm0 ?? ex.charName)); if (c?.avatar && c.avatar !== 'none') return '/characters/' + encodeURIComponent(c.avatar); } catch (e) { /* */ }
     return '';
 }
 function avCropOf(x) { const c = (S().avCrop || {})[groupKey(x)]; return c?.url || ''; }
@@ -1239,8 +1310,121 @@ const REGIONS = ['江苏', '上海', '浙江', '广东', '北京', '四川', '�
 const FRIENDS = ['阿柚', 'Momo', '小林', '周周', '橘子汽水', 'Ray', '芒果布丁', '陈同学'];
 function authorTag(voice) { return ['x', 'pyq', 'xhs', 'weibo', 'qzone', 'ao3'].includes(voice) ? '本人' : voice === 'douban' ? '楼主' : '作者'; }
 function renderCard(ex, tplId, opt = {}) {
-    return renderCard0(ex, tplId, opt).replace(/style="([^"]*)"/g, (a, st) => `style="${szScaleCss(st)}"`);
+    // 1.3.9：名字打码 / 替换 —— 渲染前把摘录、名字、标题、评论、回信里的名字换掉
+    const M = maskCfg(); let html;
+    if (maskOn(M) && ex) {
+        const mk = makeMasker(ex, M);
+        MASK_RT = { u: mk.side('u', userNameRaw()), c: mk.side('c', charNameRaw()) };
+        try { html = maskHtml(renderCard0(maskEx(ex, mk), tplId, opt)); } finally { MASK_RT = null; }
+    } else html = renderCard0(ex, tplId, opt);
+    return html.replace(/style="([^"]*)"/g, (a, st) => `style="${szScaleCss(st)}"`);
 }
+/* ---------------- 1.3.9：名字打码 / 替换 ---------------- */
+const ICON_MASK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3.5" y="8" width="17" height="8" rx="4" fill="currentColor" fill-opacity=".18"/><path d="M7 12h10"/></svg>';
+let MASK_RT = null; // 渲染卡片期间：userName() / charNameFallback() 返回处理后的名字
+const MASK_MODES = { none: '不处理', mask: '打码', replace: '替换' };
+const MASK_D = { u: 'none', c: 'none', uText: 'user', cText: 'char', uAlias: '', cAlias: '' };
+const MK_W = '\uE0F0', MK_N = '\uE0F1'; // 打码占位：宽字（中文）/ 窄字（字母数字）
+function maskCfg() { const m = { ...MASK_D, ...(S().mask || {}) }; if (!MASK_MODES[m.u]) m.u = 'none'; if (!MASK_MODES[m.c]) m.c = 'none'; return m; }
+function maskOn(m = maskCfg()) { return m.u !== 'none' || m.c !== 'none'; }
+function setMask(k, v) { const s = S(); s.mask = { ...maskCfg(), [k]: v }; save(); }
+function aliasList(t) { return String(t || '').split(/[,，、;；\n]+/).map(x => x.trim()).filter(Boolean); }
+const MASK_STOP = new Set(['我', '你', '他', '她', '它', '角色', '用户', '{{user}}', '{{char}}']);
+function nameForms(list, explicit) {
+    const out = new Set();
+    for (let n of list) {
+        n = String(n || '').trim(); if (!n || MASK_STOP.has(n.toLowerCase())) continue;
+        const L = Array.from(n).length;
+        if (L >= 2 || explicit.has(n)) out.add(n);
+        // 全名里的名 / 姓名分开写（如「沈 迟宵」「Alice Lin」「迟宵·沈」）
+        const ps = n.split(/[\s·•・.\-_（）()【】\[\]「」]+/).filter(x => Array.from(x).length >= 2 && !MASK_STOP.has(x.toLowerCase()));
+        if (ps.length > 1) ps.forEach(p => out.add(p));
+    }
+    return out;
+}
+function cardNames(name) {
+    const out = [];
+    try { for (const c of ctx().characters || []) if (c && (c.name === name || c.data?.name === name)) { out.push(c.name, c.data?.name); } } catch (e) { /* */ }
+    return out;
+}
+function personaNames(ex) {
+    const out = [];
+    try {
+        const pu = ctx().powerUserSettings || {}; const ps = pu.personas || {};
+        const m = String(ex?.isUser ? ex.avatarSrc || '' : '').match(/[?&]file=([^&#]+)/);
+        if (m) { const f = decodeURIComponent(m[1]); if (ps[f]) out.push(ps[f]); }
+        if (pu.user_avatar && ps[pu.user_avatar]) out.push(ps[pu.user_avatar]);
+    } catch (e) { /* */ }
+    return out;
+}
+function makeMasker(ex, M) {
+    const explicit = new Set([...aliasList(M.uAlias), ...aliasList(M.cAlias)]);
+    const uRaw = [userNameRaw(), ...personaNames(ex), ...aliasList(M.uAlias)];
+    const cRaw = [...aliasList(M.cAlias)];
+    const nm = ex._nm0 ?? ex.charName;
+    if (ex.isUser) uRaw.push(nm); else { cRaw.push(nm, ...cardNames(nm)); }
+    try { if (String(chatTitle().id) === String(ex.chatId) || !ex.chatId) cRaw.push(charNameRaw(), ...cardNames(charNameRaw())); } catch (e) { /* */ }
+    const map = new Map();
+    if (M.c !== 'none') for (const n of nameForms(cRaw, explicit)) map.set(n.toLowerCase(), 'c');
+    if (M.u !== 'none') for (const n of nameForms(uRaw, explicit)) map.set(n.toLowerCase(), 'u'); // 同名时按用户处理
+    const names = [...map.keys()].sort((a, b) => b.length - a.length);
+    const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = names.length ? new RegExp(names.map(n => /^[a-z0-9]/i.test(n) ? `(?<![A-Za-z0-9])${reEsc(n)}` + (/[a-z0-9]$/i.test(n) ? '(?![A-Za-z0-9])' : '') : reEsc(n) + (/[a-z0-9]$/i.test(n) ? '(?![A-Za-z0-9])' : '')).join('|'), 'gi') : null;
+    const out = (side, hit) => {
+        if (M[side] === 'replace') return String(M[side + 'Text'] ?? '').trim() || (side === 'u' ? 'user' : 'char');
+        return Array.from(hit).map(ch => /[\x00-\x7f]/.test(ch) ? MK_N : MK_W).join('');
+    };
+    const apply = str => (re && typeof str === 'string' && str) ? str.replace(re, hit => out(map.get(hit.toLowerCase()) || 'c', hit)) : str;
+    // 整个名字字段（当前用户 / 角色名）：本身就是名字，按这一侧处理；里面带别名的也替换
+    const side = (sd, name) => { if (M[sd] === 'none') return apply(name); return map.has(String(name).toLowerCase()) || Array.from(String(name)).length < 2 ? out(sd, String(name || '?')) : apply(name); };
+    return { apply, side, isUserSide: !!ex.isUser };
+}
+function deepMask(v, f, d = 0) {
+    if (d > 6 || v == null) return v;
+    if (typeof v === 'string') return f(v);
+    if (Array.isArray(v)) return v.map(x => deepMask(x, f, d + 1));
+    if (typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = /^(at|likes|id|handle|charHandle|blob|url|src)$/i.test(k) ? v[k] : deepMask(v[k], f, d + 1); return o; }
+    return v;
+}
+function maskEx(ex, mk) {
+    const nm = ex._nm0 ?? ex.charName;
+    const x = { ...ex, _nm0: nm };
+    x.charName = mk.side(ex.isUser ? 'u' : 'c', nm);
+    for (const k of ['text', 'note', 'chatName', 'chapter']) if (typeof ex[k] === 'string') x[k] = mk.apply(ex[k]);
+    if (Array.isArray(ex.tags)) x.tags = ex.tags.map(mk.apply);
+    if (ex.comments) x.comments = deepMask(ex.comments, mk.apply);
+    if (ex.reply) x.reply = deepMask(ex.reply, mk.apply);
+    return x;
+}
+// 打码占位 → 和名字一样长的圆角色块（属性里换成 ■）
+function maskHtml(html) {
+    if (!/[\uE0F0\uE0F1]/.test(html)) return html;
+    html = html.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/gi, (a, o, c, e) => o + c.replace(/[\uE0F0\uE0F1]/g, '') + e);
+    html = html.replace(/(\s[\w:-]+=")([^"]*)"/g, (a, k, v) => /[\uE0F0\uE0F1]/.test(v) ? `${k}${v.replace(/[\uE0F0\uE0F1]/g, '■')}"` : a);
+    return html.replace(/[\uE0F0\uE0F1]+/g, run => { const a = Array.from(run); const w = a.reduce((s, c) => s + (c === MK_W ? 1 : 0.58), 0); return `<span class="szm" style="width:${w.toFixed(2)}em"></span>`; });
+}
+function maskBoxHtml() {
+    const M = maskCfg();
+    const side = (k, lb) => `<div class="sz-mask-side" data-side="${k}">
+<div class="sz-row sz-row-col"><span class="sz-row-l">${lb}名字</span><div class="sz-seg sz-mask-seg">${Object.entries(MASK_MODES).map(([m, v]) => `<button type="button" data-mask-mode="${m}" data-mask-k="${k}" class="${M[k] === m ? 'on' : ''}">${v}</button>`).join('')}</div></div>
+<div class="sz-mask-rep" ${M[k] === 'replace' ? '' : 'hidden'}><input class="sz-input" type="text" maxlength="20" data-mask-in="${k}Text" value="${esc(M[k + 'Text'])}" placeholder="${k === 'u' ? 'user' : 'char'}"></div>
+<input class="sz-input sz-mask-alias" type="text" maxlength="200" data-mask-in="${k}Alias" value="${esc(M[k + 'Alias'])}" placeholder="其他叫法（可选，逗号分隔）">
+</div>`;
+    return `<div class="sz-mask-box">${side('u', '用户')}${side('c', '角色')}<p class="sz-hint">作用于摘录正文、卡片上显示的名字 / 标题、读者评论和回信；只影响图片，不改原文。会自动认出用户名、角色卡名、人设名和全名里的名字。</p></div>`;
+}
+function bindMaskBox(box, onChange) {
+    box.addEventListener('click', e => {
+        const b = e.target.closest('[data-mask-mode]'); if (!b || !box.contains(b)) return;
+        e.stopPropagation();
+        const k = b.dataset.maskK; setMask(k, b.dataset.maskMode);
+        box.querySelectorAll(`[data-mask-k="${k}"]`).forEach(x => x.classList.toggle('on', x === b));
+        const rep = box.querySelector(`[data-side="${k}"] .sz-mask-rep`); if (rep) rep.hidden = b.dataset.maskMode !== 'replace';
+        onChange?.();
+    });
+    let t = 0;
+    box.querySelectorAll('[data-mask-in]').forEach(i => i.addEventListener('input', () => { setMask(i.dataset.maskIn, i.value); clearTimeout(t); t = setTimeout(() => onChange?.(), 250); }));
+}
+function maskSummary() { const M = maskCfg(); if (!maskOn(M)) return '名字打码'; const f = k => M[k] === 'mask' ? '打码' : M[k] === 'replace' ? '→' + (String(M[k + 'Text'] || '').trim() || (k === 'u' ? 'user' : 'char')) : ''; return ['用户' + f('u'), '角色' + f('c')].filter(x => x.length > 2).join(' · '); }
 function renderCard0(ex, tplId, opt = {}) {
     const avS = avCropOf(ex) || ex.charAvatar || fullAvatarUrl(ex); // 旧摘录没存头像时用角色原图
     const s = S(); const t = tplOf(tplId); const r = rng(ex.id + t.id);
@@ -2156,7 +2340,7 @@ MORE.ticket = K => {
 <div class="tk-main">
 <div class="tk-top"><span>ADMIT ONE</span><span>电影票 · CINEMA</span></div>
 <div class="tk-title">${esc(book)}</div>
-<div class="tk-sub k-text" style="font-size:${fz(ex.text, 15.5, 12.5, 60, 28)}px">“${esc(String(ex.text).replace(/\s*\n+\s*/g, ' '))}”</div>
+<div class="tk-sub k-text" style="font-size:${fz(ex.text, 15.5, 12.5, 60, 28)}px">${plines(ex.text).map((x, i, a) => `<p class="szp">${i ? '' : '“'}${esc(x)}${i === a.length - 1 ? '”' : ''}</p>`).join('')}</div>
 ${note ? `<div class="tk-note">${esc(note)}</div>` : ''}
 <div class="tk-grid">
 <div><small>影厅 HALL</small><b>${ch ? esc(ch) : (1 + (hash(ex.id) % 9)) + '号厅'}</b></div>
@@ -3368,7 +3552,14 @@ const CARD_CSS0 = `
 .szc-cu .cu-rs{margin-top:6px;padding:2px 0 2px 10px;border-left:2px solid var(--c-ac25);font-size:13px;line-height:1.6;color:var(--c-tx2);}
 .szc-cu .cu-rs b{font-weight:600;}
 ` + CSS_MORE;
-const CARD_CSS = szScaleCss(CARD_CSS0) + CARD_FONT_CSS;
+// 1.3.9：名字打码色块；摘录正文的段落之间一律留空（所有模板）
+const CARD_CSS_139 = `
+.szc .szm{display:inline-block;height:.9em;min-width:.6em;vertical-align:-.1em;margin:0 .06em;border-radius:.32em;background:currentColor;opacity:.62;box-shadow:0 0 .18em currentColor;}
+.szc p.szp+p.szp{margin-top:.55em;}
+.szc-dy .dy-text p.szp+p.szp{margin-top:0;}
+.szc-dy .dy-text p.szp{text-indent:2em;}
+`;
+const CARD_CSS = szScaleCss(CARD_CSS0) + CARD_FONT_CSS + CARD_CSS_139;
 function injectCardCss() {
     if (document.getElementById('sz-card-css')) return;
     const st = document.createElement('style'); st.id = 'sz-card-css'; st.textContent = CARD_CSS; document.head.appendChild(st);
@@ -3642,7 +3833,7 @@ function filtered() {
     a.sort((p, q) => S().sort === 'old' ? k(p) - k(q) : k(q) - k(p));
     return a;
 }
-function groupKey(x) { return String(x?.charName || '').trim() || '未分类'; }
+function groupKey(x) { return String(x?._nm0 ?? x?.charName ?? '').trim() || '未分类'; }
 function folderAvatar(list) { const c = list[0] && avCropOf(list[0]); if (c) return c; for (const x of list) { const u = x.charPhoto || fullAvatarUrl(x); if (u) return u; } for (const x of list) if (x.charAvatar) return x.charAvatar; return ''; }
 function shelfGroups() {
     const m = new Map();
@@ -3882,7 +4073,8 @@ function openDetail(id) { setTimeout(szFixX, 0); setTimeout(szFixX, 450);
     <div class="sz-seg sz-seg-scroll sz-dtpl">${TPLS.map(t => `<button type="button" data-act="tpl" data-t="${t.id}">${esc(t.short)}</button>`).join('')}</div>
     <div class="sz-preview" data-act="pvbig" role="button" aria-label="看大图"><div class="sz-preview-in"></div></div>
     <div class="sz-tpl-name"></div>
-    <div class="sz-dtn-bar"><button class="sz-tune-btn" data-act="tune" type="button">${ICON.palette}<span>调整颜色 / 字体</span></button></div>
+    <div class="sz-dtn-bar"><button class="sz-tune-btn" data-act="tune" type="button">${ICON.palette}<span>调整颜色 / 字体</span></button><button class="sz-tune-btn sz-mask-btn${maskOn() ? ' tuned' : ''}" data-act="mask" type="button">${ICON_MASK}<span>${esc(maskSummary())}</span></button></div>
+    <div class="sz-mask-wrap" hidden></div>
     <div class="sz-gm-row"></div>
     <div class="sz-tune" hidden></div>
     <div class="sz-ia" hidden></div>
@@ -4231,6 +4423,16 @@ async function onDetailAct(act, b) {
     }
     else if (act === 'pvbig') previewBig(ex, S().tpl);
     else if (act === 'chaphide') { ex.chapterHide = !ex.chapterHide; if (ex.chapterHide) ex.chapter = ''; await saveEx(ex); renderChapUi(); renderPreview(); }
+    else if (act === 'mask') {
+        const w = sheet.querySelector('.sz-p-detail .sz-mask-wrap'); if (!w) return;
+        w.hidden = !w.hidden; b.classList.toggle('on', !w.hidden);
+        if (!w.hidden) {
+            w.innerHTML = maskBoxHtml();
+            bindMaskBox(w, () => { const mb = sheet.querySelector('.sz-p-detail .sz-mask-btn'); if (mb) { mb.querySelector('span').textContent = maskSummary(); mb.classList.toggle('tuned', maskOn()); } renderPreview(); });
+            setTimeout(() => w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30);
+        } else w.innerHTML = '';
+        setTimeout(szFixX, 400);
+    }
     else if (act === 'tune') { V.tune = !V.tune; renderTune(); if (V.tune) setTimeout(() => sheet.querySelector('.sz-p-detail .sz-tune')?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'smooth' }), 30); setTimeout(szFixX, 400); }
     else if (act === 'gen') {
         // 只按当前选中的口吻生成，不再自动切换卡片模板（以前会被切成海棠）
@@ -4371,8 +4573,9 @@ async function pickTemplate(ex, opt = {}) {
 <div class="sz-modal-head"><b>选择图片模板</b><small class="sz-car-cnt"></small></div>
 ${tplCarHtml()}
 <div class="sz-pick-name"></div>
-<div class="sz-pk-tnbar"><button type="button" class="sz-tune-btn sz-pk-tnbtn" data-pk="tune">${ICON.palette}<span>调整颜色 / 字体</span></button></div>
+<div class="sz-pk-tnbar"><button type="button" class="sz-tune-btn sz-pk-tnbtn" data-pk="tune">${ICON.palette}<span>调整颜色 / 字体</span></button><button type="button" class="sz-tune-btn sz-mask-btn${maskOn() ? ' tuned' : ''}" data-pk="mask">${ICON_MASK}<span>${esc(maskSummary())}</span></button></div>
 <div class="sz-tune sz-pk-tune" hidden></div>
+<div class="sz-mask-wrap sz-pk-mask" hidden></div>
 <div class="sz-gm-box"></div>
 <div class="sz-modal-foot"><button class="sz-btn" data-pk="cancel" type="button">取消</button><button class="sz-btn sz-btn-primary sz-pick-ok" data-pk="ok" type="button">${ICON.img}<span>生成图片</span></button></div>`, {
         mount: b => {
@@ -4382,6 +4585,15 @@ ${tplCarHtml()}
         click: (x, done) => {
             const pk = x.dataset.pk;
             if (pk === 'gm') { S().genMode = x.dataset.gm; save(); info(cur, tc.index(), tc.count()); return; }
+            if (pk === 'mask') {
+                const w = box.querySelector('.sz-pk-mask'); w.hidden = !w.hidden; x.classList.toggle('on', !w.hidden);
+                if (!w.hidden) {
+                    w.innerHTML = maskBoxHtml();
+                    bindMaskBox(w, () => { const mb = box.querySelector('.sz-mask-btn'); mb.querySelector('span').textContent = maskSummary(); mb.classList.toggle('tuned', maskOn()); tc.redrawAll(); });
+                    requestAnimationFrame(() => w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+                } else w.innerHTML = '';
+                return;
+            }
             if (pk === 'tune') { tuneOn = !tuneOn; renderPickTune(); requestAnimationFrame(() => { tc.refit(); if (tuneOn) box.querySelector('.sz-pk-tune')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); return; }
             if (pk === 'cancel') { tc.destroy(); done(null); }
             if (pk === 'ok') { S().tpl = cur; save(); tc.destroy(); done(cur); }
@@ -4770,6 +4982,10 @@ function renderSettings() {
     <label class="sz-row"><span class="sz-row-l">选中文字时显示「摘录」按钮</span><span class="sz-switch"><input type="checkbox" data-k="selBtn" ${s.selBtn ? 'checked' : ''}><i></i></span></label>
   </section>
   <section class="sz-card">
+    <div class="sz-sec-title">名字打码 <small class="sz-sec-sub">导出图片时也能改，会一直记住</small></div>
+    <div class="sz-set-mask"></div>
+  </section>
+  <section class="sz-card">
     <div class="sz-sec-title">章节</div>
     <label class="sz-row"><span class="sz-row-l">卡片显示章节</span><span class="sz-switch"><input type="checkbox" data-k="chapShow" ${s.chapShow ? 'checked' : ''}><i></i></span></label>
     <div class="sz-row sz-row-col"><span class="sz-row-l">默认章节格式</span><input class="sz-input sz-chapfmt" type="text" maxlength="40" value="${esc(s.chapFmt ?? '第{n}章')}" placeholder="第{n}章"></div>
@@ -4798,6 +5014,7 @@ function renderSettings() {
 </div>`;
     p.querySelectorAll('[data-k]').forEach(i => i.addEventListener('change', () => { S()[i.dataset.k] = i.checked; save(); if (i.dataset.k === 'selBtn' && !i.checked) hideSelBtn(); }));
     p.querySelector('.sz-chapfmt').addEventListener('change', e => { s.chapFmt = e.target.value.trim(); save(); });
+    { const mw = p.querySelector('.sz-set-mask'); mw.innerHTML = maskBoxHtml(); bindMaskBox(mw); }
     IMG.meta().then(m => { const n = m.length, mb = m.reduce((a, x) => a + x.size, 0) / 1048576; const st = p.querySelector('.sz-imgstat'); if (st) st.textContent = n ? `共 ${n} 张 · ${mb.toFixed(mb < 10 ? 1 : 0)} MB` : '还没有图片'; }).catch(() => { const st = p.querySelector('.sz-imgstat'); if (st) st.textContent = '读取失败'; });
     p.querySelectorAll('[data-st]').forEach(b => b.addEventListener('click', () => { s.count = clamp(s.count + Number(b.dataset.st), 3, 15); save(); p.querySelector('.sz-count-v').textContent = s.count; }));
     p.querySelectorAll('[data-theme]').forEach(b => b.addEventListener('click', () => { s.theme = b.dataset.theme; save(); applyTheme(); p.querySelectorAll('[data-theme]').forEach(x => x.classList.toggle('on', x === b)); }));
@@ -5032,8 +5249,9 @@ function init() {
         const b = e.target.closest?.('.sz-mes-btn'); if (!b) return;
         e.preventDefault(); e.stopPropagation();
         const mes = b.closest('.mes'); if (!mes) return;
-        const si = selInfo();
-        openCapture(mes, si && si.mesEl === mes ? si.text : '');
+        // 1.3.9：先选了文字再点消息上的摘录（点按钮时选区可能已被清掉）→ 只摘选中的部分，不再整条
+        const si = selInfo() || (lastSel && Date.now() - (lastSel.at || 0) < 15000 ? lastSel : null);
+        openCapture(mes, si && si.mesEls?.includes(mes) ? si.text : '');
     }, true);
     const chat = () => document.getElementById('chat');
     let mo = null;
