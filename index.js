@@ -2,12 +2,15 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.3';
+const VERSION = '1.3.4';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.3.4', d: '2026-12-13', items: [
+        '摘录弹窗新增「一起生成」：一边生成图片一边生成评论，评论到了自动放进图片',
+    ] },
     { v: '1.3.3', d: '2026-12-13', items: [
         '修复选图片模板时左右滑不动；模板预览缩小到完整显示，两边能看到前后模板',
         '摘录详情里的「卡片模板」也改成左右滑动选择，每张都是这句话的实时预览',
@@ -193,6 +196,7 @@ const ICON = {
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     sort: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>',
     img: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
+    both: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-5"/><path d="M21 16l-5-5-9 9"/><path d="M19 2l.9 2.1L22 5l-2.1.9L19 8l-.9-2.1L16 5l2.1-.9z"/></svg>',
     spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>',
     down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>',
     up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>',
@@ -800,6 +804,7 @@ async function openCapture(mesEl, presetText) {
     <div class="sz-cap-quick">
       <button class="sz-btn" data-x="gen">${ICON.spark}<span>生成评论</span></button>
       <button class="sz-btn" data-x="img">${ICON.img}<span>生成图片</span></button>
+      <button class="sz-btn" data-x="both">${ICON.both}<span>一起生成</span></button>
     </div>
     <div class="sz-modal-foot">
       <button class="sz-btn" data-x="close">取消</button>
@@ -818,7 +823,7 @@ async function openCapture(mesEl, presetText) {
         if (e.target === box) { if (Date.now() - openedAt > 450 && !busy) close(); return; }
         const b = e.target.closest('[data-x]'); if (!b || busy) return;
         if (b.dataset.x === 'close') close();
-        if (['save', 'gen', 'img'].includes(b.dataset.x)) {
+        if (['save', 'gen', 'img', 'both'].includes(b.dataset.x)) {
             const t = box.querySelector('.sz-cap-text').value.trim();
             if (!t) { toast('摘录内容不能为空', 'warning'); return; }
             busy = true; box.querySelectorAll('[data-x]').forEach(x => x.disabled = true);
@@ -836,6 +841,7 @@ async function openCapture(mesEl, presetText) {
             let pick = null;
             if (b.dataset.x === 'gen') { pick = await pickVoice(ex); if (!pick) { unlock(); return; } }
             if (b.dataset.x === 'img') { pick = await pickTemplate(ex); if (!pick) { unlock(); return; } }
+            if (b.dataset.x === 'both') { pick = await pickTemplate(ex, { mode: 'both' }); if (!pick) { unlock(); return; } }
             try {
                 if (!CACHE) await loadAll(); await saveEx(ex); close();
                 if (b.dataset.x === 'save') { toast('已存入书摘本', 'success'); if (sheet) renderList(); return; }
@@ -3544,7 +3550,7 @@ function closeBook() { sheet?.classList.remove('open'); V.direct = false; }
 async function openDirect(id, what, pick) {
     openBook(); await loadAll(); renderList();
     V.direct = true;
-    if (what === 'img' && pick) { S().tpl = pick; save(); }
+    if ((what === 'img' || what === 'both') && pick) { S().tpl = pick; save(); }
     openDetail(id);
     const p = sheet.querySelector('.sz-p-detail');
     if (what === 'gen') {
@@ -3555,6 +3561,11 @@ async function openDirect(id, what, pick) {
     else if (what === 'img') {
         const tp = p.querySelector('.sz-dcar'); setTimeout(() => tp?.scrollIntoView({ block: 'start', inline: 'start', behavior: 'smooth' }), 350); setTimeout(szFixX, 800);
         setTimeout(() => runGen(curEx(), pick || S().tpl), 450);
+    }
+    else if (what === 'both') {
+        // 1.3.4：摘录弹窗「一起生成」——固定图片+评论同时生成（模板不含评论时只出图），不改设置里的生成方式
+        const tp = p.querySelector('.sz-dcar'); setTimeout(() => tp?.scrollIntoView({ block: 'start', inline: 'start', behavior: 'smooth' }), 350); setTimeout(szFixX, 800);
+        setTimeout(() => runGen(curEx(), pick || S().tpl, 'both'), 450);
     }
     else if (what === 'cfirst') setTimeout(() => commentsFirst(curEx(), pick || S().tpl), 380);
 }
@@ -4233,7 +4244,8 @@ async function genTogether(ex, tplId) {
 /* ---------------- 1.3.0：选模板改成横向滑动 ---------------- */
 const TPL_CATS = { all: '全部', social: '评论区', chat: '聊天', read: '阅读', paper: '纸品', music: '音乐', screen: '影像', other: '其他' };
 const TPL_CAT = { haitang: 'social', jjwxc: 'social', x: 'social', wyy: 'social', pyq: 'social', xhs: 'social', wxds: 'social', doubao: 'social', ao3: 'social', lofter: 'social', duanping: 'social', weibo: 'social', douban: 'social', zhihu: 'social', qzone: 'social', wechat: 'chat', imsg: 'chat', notes: 'read', book: 'read', kindle: 'read', news: 'read', magazine: 'read', movie: 'screen', danmaku: 'screen', galgame: 'screen', poster: 'screen', photos: 'screen', letter: 'paper', polaroid: 'paper', ticket: 'paper', bookmark: 'paper', postcard: 'paper', sticky: 'paper', receipt: 'paper', diary: 'paper', campus: 'paper', vinyl: 'music', playlist: 'music', cassette: 'music', qian: 'other', custom: 'other' };
-async function pickTemplate(ex) {
+async function pickTemplate(ex, opt = {}) {
+    const fixed = opt.mode && GEN_MODES[opt.mode] ? opt.mode : ''; // 1.3.4：固定生成方式时不显示方式选择
     injectCardCss();
     let cur = TPLS.some(t => t.id === S().tpl) ? S().tpl : TPLS[0].id; let cat = 'all';
     let tc = null, box = null, tuneOn = false;
@@ -4241,8 +4253,8 @@ async function pickTemplate(ex) {
         cur = id; const t = tplOf(cur);
         box.querySelector('.sz-car-cnt').textContent = `${i + 1} / ${n}`;
         box.querySelector('.sz-pick-name').textContent = t.name + (t.voice ? (commentsOf(ex, t.voice).length ? ` · 已有${VOICES[t.voice]}评论` : ` · 可生成${VOICES[t.voice]}评论`) : ' · 不含评论');
-        box.querySelector('.sz-gm-box').innerHTML = t.voice ? genModeList() : '<p class="sz-hint sz-gm-none">这个模板不含评论，直接生成图片。</p>';
-        box.querySelector('.sz-pick-ok span').textContent = t.voice ? ({ both: '一起生成', cfirst: '先生成评论', img: '只生成图片' })[genMode()] : '生成图片';
+        box.querySelector('.sz-gm-box').innerHTML = !t.voice ? '<p class="sz-hint sz-gm-none">这个模板不含评论，直接生成图片。</p>' : fixed ? `<p class="sz-hint sz-gm-none">${esc(GEN_HINT[fixed])}</p>` : genModeList();
+        box.querySelector('.sz-pick-ok span').textContent = t.voice ? ({ both: '一起生成', cfirst: '先生成评论', img: '只生成图片' })[fixed || genMode()] : '生成图片';
         if (!(tuneOn && box.querySelector('.sz-pk-tune').dataset.t === cur)) renderPickTune();
     };
     // 1.3.1：给当前居中的模板调颜色 / 字体，预览实时变
