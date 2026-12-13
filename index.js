@@ -2,12 +2,16 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.5';
+const VERSION = '1.3.6';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.3.6', d: '2026-12-13', items: [
+        '模板选择去掉分类，全部模板都在一排里左右滑动选择',
+        '去掉选中模板的黑框和灰底，模板按原样显示；两边露出的也是真实模板预览',
+    ] },
     { v: '1.3.5', d: '2026-12-13', items: [
         '修复选中长段落时不出现摘录按钮；长段落也能完整摘录',
     ] },
@@ -4291,12 +4295,10 @@ async function genTogether(ex, tplId) {
 }
 
 /* ---------------- 1.3.0：选模板改成横向滑动 ---------------- */
-const TPL_CATS = { all: '全部', social: '评论区', chat: '聊天', read: '阅读', paper: '纸品', music: '音乐', screen: '影像', other: '其他' };
-const TPL_CAT = { haitang: 'social', jjwxc: 'social', x: 'social', wyy: 'social', pyq: 'social', xhs: 'social', wxds: 'social', doubao: 'social', ao3: 'social', lofter: 'social', duanping: 'social', weibo: 'social', douban: 'social', zhihu: 'social', qzone: 'social', wechat: 'chat', imsg: 'chat', notes: 'read', book: 'read', kindle: 'read', news: 'read', magazine: 'read', movie: 'screen', danmaku: 'screen', galgame: 'screen', poster: 'screen', photos: 'screen', letter: 'paper', polaroid: 'paper', ticket: 'paper', bookmark: 'paper', postcard: 'paper', sticky: 'paper', receipt: 'paper', diary: 'paper', campus: 'paper', vinyl: 'music', playlist: 'music', cassette: 'music', qian: 'other', custom: 'other' };
 async function pickTemplate(ex, opt = {}) {
     const fixed = opt.mode && GEN_MODES[opt.mode] ? opt.mode : ''; // 1.3.4：固定生成方式时不显示方式选择
     injectCardCss();
-    let cur = TPLS.some(t => t.id === S().tpl) ? S().tpl : TPLS[0].id; let cat = 'all';
+    let cur = TPLS.some(t => t.id === S().tpl) ? S().tpl : TPLS[0].id;
     let tc = null, box = null, tuneOn = false;
     const info = (id, i, n) => {
         cur = id; const t = tplOf(cur);
@@ -4343,8 +4345,8 @@ ${tplCarHtml()}
    不再用原生横向滚动（部分安卓浏览器 / WebView 里外层 touch-action、嵌套的竖向滚动预览会把横滑吃掉），
    改成 transform 轨道 + 自己处理 touch / 鼠标拖动：横向手势锁定后 preventDefault + stopPropagation，竖向手势照常滚页面。 */
 function tplCarHtml() {
-    return `<div class="sz-car-cats">${Object.entries(TPL_CATS).map(([k, v]) => `<button type="button" data-car="cat" data-c="${k}" class="${k === 'all' ? 'on' : ''}">${v}</button>`).join('')}</div>
-<div class="sz-car-wrap">
+    // 1.3.6：去掉分类，全部模板都在一排里滑
+    return `<div class="sz-car-wrap">
 <div class="sz-car"><div class="sz-car-track">${TPLS.map(t => `<div class="sz-car-sl" data-t="${t.id}"><div class="sz-car-pv"><div class="sz-car-sz"><div class="sz-car-in"></div></div></div><div class="sz-car-nm"><b>${esc(t.short)}</b>${t.voice ? `<small>${VOICES[t.voice]}</small>` : ''}</div></div>`).join('')}</div></div>
 <button type="button" class="sz-car-arr l" data-car="prev" aria-label="上一个">‹</button><button type="button" class="sz-car-arr r" data-car="next" aria-label="下一个">›</button>
 </div>
@@ -4353,7 +4355,7 @@ function tplCarHtml() {
 function bindTplCar(root, o) {
     const vp = root.querySelector('.sz-car'), tr = vp.querySelector('.sz-car-track');
     let cur = TPLS.some(t => t.id === o.cur) ? o.cur : TPLS[0].id, x = 0, drag = null, lastDrag = 0, dead = false;
-    const slides = () => [...tr.querySelectorAll('.sz-car-sl:not([hidden])')];
+    const slides = () => [...tr.querySelectorAll('.sz-car-sl')];
     const slOf = id => tr.querySelector(`.sz-car-sl[data-t="${id}"]`);
     const idx = () => slides().findIndex(s => s.dataset.t === cur);
     const fitSlide = sl => {
@@ -4365,14 +4367,16 @@ function bindTplCar(root, o) {
         const pv = sl.querySelector('.sz-car-pv'), sz = sl.querySelector('.sz-car-sz'), inner = sl.querySelector('.sz-car-in');
         inner.innerHTML = renderCard(ex, id); const card = inner.firstElementChild; card.setAttribute('style', cardStyle(id)); applyImgAdj(card, id);
         card.querySelectorAll('img').forEach(i => { i.draggable = false; i.addEventListener('load', () => sl._fit?.()); });
-        // 整张模板缩放到卡片里完整显示（宽、高都不超出）
+        // 整张模板按原样缩放到完整显示（宽、高都不超出）；1.3.6：不再套灰底框，滑块宽度就是模板本身的宽度，两边露出的就是旁边的模板
         sl._fit = () => {
-            const pw = pv.clientWidth, ph = pv.clientHeight; if (!pw || !ph) return;
-            const ch = card.offsetHeight || 1; const sc = Math.max(0.05, Math.min((pw - 16) / CARD_W, (ph - 16) / ch));
-            inner.style.transform = `scale(${sc})`; sz.style.width = (CARD_W * sc).toFixed(1) + 'px'; sz.style.height = (ch * sc).toFixed(1) + 'px';
+            const mw = vp.clientWidth * 0.74, ph = pv.clientHeight; if (!mw || !ph) return;
+            const ch = card.offsetHeight || 1; const sc = Math.max(0.05, Math.min(mw / CARD_W, ph / ch));
+            const w = CARD_W * sc;
+            inner.style.transform = `scale(${sc})`; sz.style.width = w.toFixed(1) + 'px'; sz.style.height = (ch * sc).toFixed(1) + 'px'; sl.style.width = w.toFixed(1) + 'px';
         };
         sl._fit();
     };
+    const recenter = smooth => { const sl = slOf(cur); if (sl && !drag) setX(posOf(sl), smooth); };
     const posOf = sl => (vp.clientWidth - sl.offsetWidth) / 2 - sl.offsetLeft;
     const setX = (v, anim) => { x = v; tr.classList.toggle('anim', !!anim); tr.style.transform = `translate3d(${v.toFixed(1)}px,0,0)`; };
     const info = silent => {
@@ -4380,11 +4384,12 @@ function bindTplCar(root, o) {
         const dots = root.querySelector('.sz-car-dots');
         if (dots) dots.innerHTML = ss.length <= 16 ? ss.map((s, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('') : `<span class="sz-car-bar"><i style="width:${Math.max(6, (i + 1) / ss.length * 100).toFixed(1)}%"></i></span>`;
         tr.querySelectorAll('.sz-car-sl').forEach(s => s.classList.toggle('on', s.dataset.t === cur));
-        ss.slice(Math.max(0, i - 2), i + 3).forEach(drawSlide);
+        ss.slice(Math.max(0, i - 3), i + 4).forEach(drawSlide);
+        recenter(tr.classList.contains('anim')); // 新画出来的模板宽度变了，重新对准中间
         if (!silent) o.onChange?.(cur, i, ss.length);
     };
     const goTo = (sl, smooth, quiet) => {
-        if (typeof sl === 'string') sl = slOf(sl); if (!sl || sl.hidden) return;
+        if (typeof sl === 'string') sl = slOf(sl); if (!sl) return;
         setX(posOf(sl), smooth); const changed = sl.dataset.t !== cur; cur = sl.dataset.t;
         if (quiet && !changed) { tr.querySelectorAll('.sz-car-sl').forEach(s => s.classList.toggle('on', s.dataset.t === cur)); return; }
         info();
@@ -4408,8 +4413,9 @@ function bindTplCar(root, o) {
         e?.stopPropagation(); lastDrag = Date.now();
         if (performance.now() - d.lt > 120) d.v = 0;
         const ss = slides(); const i = idx(); if (i < 0) return;
-        const w = (ss[1] || ss[0]).offsetLeft - ss[0].offsetLeft || ss[0].offsetWidth; const moved = x - d.bx;
-        let n = Math.round(-moved / w);
+        const moved = x - d.bx; const w = ss[i].offsetWidth || 1;
+        // 松手时停在离中间最近的那张（每张宽度不一样）
+        let n = 0, best = Infinity; ss.forEach((s, k) => { const dd = Math.abs(posOf(s) - x); if (dd < best) { best = dd; n = k - i; } });
         if (n === 0 && (Math.abs(d.v) > 0.25 || Math.abs(moved) > w * 0.15)) n = (Math.abs(d.v) > 0.25 ? d.v : moved) < 0 ? 1 : -1;
         goTo(ss[clamp(i + n, 0, ss.length - 1)], true);
     };
@@ -4430,25 +4436,20 @@ function bindTplCar(root, o) {
         if (b && root.contains(b)) {
             e.stopPropagation(); const k = b.dataset.car;
             if (k === 'prev' || k === 'next') step(k === 'next' ? 1 : -1);
-            else if (k === 'cat') {
-                root.querySelectorAll('.sz-car-cats button').forEach(y => y.classList.toggle('on', y === b));
-                const c = b.dataset.c; tr.querySelectorAll('.sz-car-sl').forEach(s => { s.hidden = c !== 'all' && (TPL_CAT[s.dataset.t] || 'other') !== c; });
-                goTo(tr.querySelector(`.sz-car-sl[data-t="${cur}"]:not([hidden])`) || slides()[0], false);
-            }
             return;
         }
         if (sl && vp.contains(sl)) { e.stopPropagation(); if (sl.dataset.t !== cur) goTo(sl, true); }
     });
     root.addEventListener('keydown', e => { if (e.target.closest('input,textarea,select')) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
-    const refit = () => { if (dead) return; tr.querySelectorAll('.sz-car-sl[data-done="1"]').forEach(fitSlide); const sl = slOf(cur); if (sl && !drag) setX(posOf(sl), false); };
+    const refit = () => { if (dead) return; tr.querySelectorAll('.sz-car-sl[data-done="1"]').forEach(fitSlide); recenter(false); };
     let ro = null; try { ro = new ResizeObserver(() => requestAnimationFrame(refit)); ro.observe(vp); } catch (e) { window.addEventListener('resize', refit); }
     requestAnimationFrame(() => goTo(cur, false)); setTimeout(refit, 60);
     return {
         cur: () => cur, index: idx, count: () => slides().length, refit, goTo: (id, smooth) => goTo(id, smooth),
         // 外部改了模板（比如别处选中）时同步，不触发 onChange
-        sync: id => { if (id && id !== cur) { const sl = slOf(id); if (sl) { if (sl.hidden) { root.querySelectorAll('.sz-car-cats button').forEach(y => y.classList.toggle('on', y.dataset.c === 'all')); tr.querySelectorAll('.sz-car-sl').forEach(s => { s.hidden = false; }); } cur = id; setX(posOf(sl), false); info(true); } } },
+        sync: id => { if (id && id !== cur) { const sl = slOf(id); if (sl) { cur = id; setX(posOf(sl), false); info(true); } } },
         redraw: id => { const sl = slOf(id || cur); if (!sl) return; sl.dataset.done = ''; drawSlide(sl); },
-        redrawAll: () => { tr.querySelectorAll('.sz-car-sl').forEach(s => { s.dataset.done = ''; }); const ss = slides(), i = idx(); ss.slice(Math.max(0, i - 2), i + 3).forEach(drawSlide); },
+        redrawAll: () => { tr.querySelectorAll('.sz-car-sl').forEach(s => { s.dataset.done = ''; }); const ss = slides(), i = idx(); ss.slice(Math.max(0, i - 3), i + 4).forEach(drawSlide); recenter(false); },
         destroy: () => { dead = true; ro?.disconnect(); },
     };
 }

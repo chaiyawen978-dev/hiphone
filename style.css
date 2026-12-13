@@ -551,24 +551,18 @@
 /* ================= 1.3.0 ================= */
 /* 选模板：横向滑动 */
 .sz-pick-car { padding-left: 0 !important; padding-right: 0 !important; }
-.sz-pick-car > .sz-modal-head, .sz-pick-car > .sz-pick-name, .sz-pick-car > .sz-gm-box, .sz-pick-car > .sz-modal-foot, .sz-pick-car > .sz-car-cats { margin-left: 16px; margin-right: 16px; }
+.sz-pick-car > .sz-modal-head, .sz-pick-car > .sz-pick-name, .sz-pick-car > .sz-gm-box, .sz-pick-car > .sz-modal-foot { margin-left: 16px; margin-right: 16px; }
 .sz-pick-car .sz-modal-head small { font-size: 12.5px; color: var(--sz-sub); font-variant-numeric: tabular-nums; }
-.sz-car-cats { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; touch-action: pan-x pan-y; }
-.sz-car-cats::-webkit-scrollbar { display: none; }
-.sz-car-cats button { flex: none; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--sz-line); background: #fff; color: #4a4e56; font-size: 12.5px !important; }
-.sz-car-cats button.on { background: #2b2d31; border-color: #2b2d31; color: #fff; }
 .sz-car-wrap { position: relative; }
 /* 1.3.3：transform 轨道 + JS 手势；竖向交给页面滚动，横向自己处理 */
 .sz-car { position: relative; overflow: hidden; padding: 4px 0 6px; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: grab; }
 .sz-car.dragging { cursor: grabbing; }
 .sz-car-track { position: relative; display: flex; gap: 10px; will-change: transform; transform: translate3d(0,0,0); }
 .sz-car-track.anim { transition: transform .32s cubic-bezier(.2, .8, .2, 1); }
-.sz-car-sl { flex: 0 0 72%; min-width: 0; max-width: 72%; display: flex; flex-direction: column; align-items: center; gap: 6px; opacity: .5; transform: scale(.9); transition: opacity .25s, transform .25s; cursor: pointer; touch-action: pan-y; }
-.sz-car-sl[hidden] { display: none; }
+.sz-car-sl { flex: none; width: 60%; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; opacity: .6; transform: scale(.92); transition: opacity .25s, transform .25s; cursor: pointer; touch-action: pan-y; }
 .sz-car-sl.on { opacity: 1; transform: none; }
-.sz-car-pv { width: 100%; min-width: 0; height: min(46dvh, 400px); overflow: hidden; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: #eef0f3; box-shadow: 0 6px 18px rgba(20,24,32,.12), 0 0 0 1px rgba(0,0,0,.05); touch-action: pan-y; }
-.sz-car-sl.on .sz-car-pv { box-shadow: 0 8px 24px rgba(20,24,32,.18), 0 0 0 2px #2b2d31; }
-.sz-car-sz { position: relative; flex: none; overflow: hidden; width: 0; height: 0; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+.sz-car-pv { width: 100%; min-width: 0; height: min(46dvh, 400px); overflow: visible; display: flex; align-items: center; justify-content: center; background: none; border: 0; box-shadow: none; touch-action: pan-y; }
+.sz-car-sz { position: relative; flex: none; overflow: hidden; width: 0; height: 0; box-shadow: 0 2px 10px rgba(20,24,32,.10); }
 .sz-car-in { position: absolute; left: 0; top: 0; width: 360px; transform-origin: 0 0; pointer-events: none; }
 .sz-car-in, .sz-car-in * { pointer-events: none !important; -webkit-user-drag: none; user-select: none; }
 .sz-car-nm { max-width: 100%; white-space: nowrap; overflow: hidden; }
@@ -785,13 +779,11 @@ body.sz-dark .sz-sheet, body.sz-dark .sz-page { background: var(--sz-bg); }
 body.sz-dark .sz-grab { background: #3a3c43; }
 body.sz-dark .sz-modal, body.sz-dark .sz-stylemenu, body.sz-dark .sz-mkpop { background: #1c1d21; color: var(--sz-text); }
 body.sz-dark .sz-img-box { background: #16171a; }
-body.sz-dark .sz-icon-btn, body.sz-dark .sz-btn, body.sz-dark .sz-chip, body.sz-dark .sz-stylebtn, body.sz-dark .sz-sortsel, body.sz-dark .sz-tpl, body.sz-dark .sz-voices button, body.sz-dark .sz-car-cats button, body.sz-dark .sz-gm button, body.sz-dark .sz-bx-tpls button, body.sz-dark .sz-dual span, body.sz-dark .sz-crop-z { background: #24262b; color: #d9dbe0; border-color: var(--sz-line); }
-body.sz-dark .sz-icon-btn.on, body.sz-dark .sz-chip.on, body.sz-dark .sz-voices button.on, body.sz-dark .sz-car-cats button.on, body.sz-dark .sz-bx-tpls button.on { background: #e9eaee; color: #16171a; border-color: #e9eaee; }
+body.sz-dark .sz-icon-btn, body.sz-dark .sz-btn, body.sz-dark .sz-chip, body.sz-dark .sz-stylebtn, body.sz-dark .sz-sortsel, body.sz-dark .sz-tpl, body.sz-dark .sz-voices button, body.sz-dark .sz-gm button, body.sz-dark .sz-bx-tpls button, body.sz-dark .sz-dual span, body.sz-dark .sz-crop-z { background: #24262b; color: #d9dbe0; border-color: var(--sz-line); }
+body.sz-dark .sz-icon-btn.on, body.sz-dark .sz-chip.on, body.sz-dark .sz-voices button.on, body.sz-dark .sz-bx-tpls button.on { background: #e9eaee; color: #16171a; border-color: #e9eaee; }
 body.sz-dark .sz-btn-primary { background: linear-gradient(180deg, #f0f1f4, #d9dbe0); color: #16171a; border-color: #d9dbe0; box-shadow: none; }
-body.sz-dark .sz-gm button.on, body.sz-dark .sz-car-sl.on .sz-car-pv { border-color: #e9eaee; box-shadow: 0 0 0 1px #e9eaee inset; }
+body.sz-dark .sz-gm button.on { border-color: #e9eaee; box-shadow: 0 0 0 1px #e9eaee inset; }
 body.sz-dark .sz-gm button.on i { border-color: #e9eaee; } body.sz-dark .sz-gm button.on i::after { background: #e9eaee; }
-body.sz-dark .sz-car-sl.on .sz-car-pv { box-shadow: 0 8px 24px rgba(0,0,0,.5), 0 0 0 2px #e9eaee; }
-body.sz-dark .sz-car-pv { background: #24262b; }
 body.sz-dark .sz-car-dots i { background: #3a3c43; } body.sz-dark .sz-car-dots i.on, body.sz-dark .sz-car-bar i { background: #e9eaee; } body.sz-dark .sz-car-bar { background: #3a3c43; }
 body.sz-dark .sz-car-nm small, body.sz-dark .sz-tag { background: #2a2c31; color: #a9adb5; }
 body.sz-dark .sz-car-arr { background: rgba(36,38,43,.92); color: #e9eaee; }
@@ -924,7 +916,6 @@ body.sz-dark .sz-cl-chev, body.sz-dark .sz-cl-entry-r { color: #6b7079; }
 
 /* 1.3.3：摘录详情里的「卡片模板」改成左右滑动 */
 .sz-dcar { margin: 6px -14px 0; }
-.sz-dcar .sz-car-cats { padding: 0 14px 8px; }
 .sz-dcar .sz-car-pv { height: min(40dvh, 340px); }
 .sz-dcar .sz-car-arr { top: calc(min(40dvh, 340px) / 2 - 12px); }
 .sz-dcar .sz-car-dots { margin: 8px 14px 2px; }
