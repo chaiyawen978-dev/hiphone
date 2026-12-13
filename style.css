@@ -613,6 +613,12 @@
 .sz-bx-tpls button.on { background: #2b2d31; border-color: #2b2d31; color: #fff; }
 .sz-p-list.folder.inview .sz-viewmode { display: grid; }
 .sz-foot-sel .sz-btn { padding: 0 12px; }
+/* 1.3.8：详情页底栏两个按钮 */
+.sz-dfoot .sz-btn { flex: 1 1 0; min-width: 0; padding: 0 10px; }
+.sz-dfoot .sz-btn span { overflow: hidden; text-overflow: ellipsis; }
+.sz-dfoot .sz-cmx.busy:disabled { opacity: .85; }
+.sz-dfoot .sz-cmx .sz-spin { border-color: rgba(255,255,255,.35); border-top-color: #fff; }
+body.sz-dark .sz-dfoot .sz-cmx .sz-spin { border-color: rgba(0,0,0,.2); border-top-color: #16171a; }
 
 /* ---- 文件夹内页 · 通用 ---- */
 .sz-in { padding-bottom: 28px; }

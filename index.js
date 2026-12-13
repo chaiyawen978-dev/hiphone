@@ -2,12 +2,15 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.7';
+const VERSION = '1.3.8';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.3.8', d: '2026-12-13', items: [
+        '摘录详情底部新增「生成评论并导出」，一步生成当前平台评论并导出图片',
+    ] },
     { v: '1.3.7', d: '2026-12-13', items: [
         '摘录详情的「卡片模板」改成和读者评论一样的一排名字，点名字切换，下面只显示当前模板的小预览，不卡了',
     ] },
@@ -3886,8 +3889,9 @@ function openDetail(id) { setTimeout(szFixX, 0); setTimeout(szFixX, 450);
   </section>
   <div class="sz-foot-space"></div>
 </div>
-<footer class="sz-foot">
-  <button class="sz-btn sz-btn-primary sz-wide sz-png" data-act="png">${ICON.img}<span>导出图片</span></button>
+<footer class="sz-foot sz-dfoot">
+  <button class="sz-btn sz-wide sz-png" data-act="png">${ICON.img}<span>导出图片</span></button>
+  <button class="sz-btn sz-btn-primary sz-wide sz-cmx" data-act="cmx">${ICON.spark}<span>生成评论并导出</span></button>
 </footer>`;
     p.querySelector('.sz-d-text').value = ex.text;
     p.querySelector('.sz-d-note').value = ex.note || '';
@@ -3912,7 +3916,7 @@ function renderDetailBits() { setTimeout(szFixX, 0);
     p.querySelector('.sz-dfav').classList.toggle('fav', !!ex.fav);
     p.querySelectorAll('.sz-voice button').forEach(b => { b.classList.toggle('on', b.dataset.v === V.voice); const n = commentsOf(ex, b.dataset.v).length; b.innerHTML = `${VOICES[b.dataset.v]}${n ? `<sup>${n}</sup>` : ''}`; });
     renderChapUi(); renderImages();
-    { const tn = tplOf(S().tpl); const pb = p.querySelector('.sz-png span'); if (pb) pb.textContent = genBtnText(S().tpl);
+    { const tn = tplOf(S().tpl); const pb = p.querySelector('.sz-png span'); if (pb) pb.textContent = dfootPngText(S().tpl); renderCmx();
       const gr = p.querySelector('.sz-gm-row'); if (gr) gr.innerHTML = tn.voice ? `<div class="sz-seg sz-gm-seg">${Object.keys(GEN_MODES).map(k => `<button type="button" data-act="gmode" data-gm="${k}" class="${genMode() === k ? 'on' : ''}">${GEN_SHORT[k]}</button>`).join('')}</div><p class="sz-hint sz-gm-hint">${esc(GEN_HINT[genMode()])}</p>` : ''; }
     renderReply();
     p.querySelectorAll('.sz-dtpl button').forEach(b => b.classList.toggle('on', b.dataset.t === S().tpl));
@@ -4235,10 +4239,46 @@ async function onDetailAct(act, b) {
         generateComments(ex, voice, () => { renderComments(); if (!BUSY.has(ex.id + ':' + voice)) renderDetailBits(); });
     }
     else if (act === 'png') runGen(ex, S().tpl, tplOf(S().tpl).voice ? genMode() : 'img');
+    else if (act === 'cmx') genCmExport(ex);
     else if (act === 'gmode') { S().genMode = b.dataset.gm; save(); renderDetailBits(); }
     else if (act === 'pendimg') { const t = V.pendingImg || S().tpl; V.pendingImg = null; renderComments(); exportImage(curEx(), t); }
     else if (act === 'reply') genReply(ex, () => { renderReply(); if (!RBUSY.has(ex.id)) renderPreview(); });
     else if (act === 'rpinc') { S().replyExport = !!b.checked; save(); renderPreview(); }
+}
+
+/* ---------------- 1.3.8：详情页底部「生成评论并导出」 ---------------- */
+// 底栏分成两个按钮，左边沿用原来的导出（按生成方式），文字缩短
+function dfootPngText(tplId) { const t = tplOf(tplId); if (!t.voice || genMode() === 'img') return '导出图片'; return genMode() === 'both' ? '图片+评论一起' : '先评论再出图'; }
+// 导出用的模板：当前模板能显示这个平台的评论就用当前模板，否则用这个平台自己的模板（只这一次，不改已选模板）
+function cmxTpl(voice) {
+    const cur = tplOf(S().tpl); if (cur.voice === voice) return S().tpl;
+    const m = TPLS.filter(t => t.id !== 'custom' && t.voice === voice);
+    return (m.find(t => t.short === VOICES[voice]) || m[0] || cur).id;
+}
+let CMX = null; // { id, step } 正在进行的「生成评论并导出」
+function renderCmx() {
+    const b = sheet?.querySelector('.sz-p-detail .sz-cmx'); if (!b) return;
+    const on = CMX && CMX.id === V.cur;
+    b.disabled = !!on; b.classList.toggle('busy', !!on);
+    b.innerHTML = on ? `<i class="sz-spin"></i><span>${CMX.step === 'img' ? '导出中…' : '生成评论中…'}</span>` : `${ICON.spark}<span>生成评论并导出</span>`;
+}
+// 生成当前选中平台的评论（已有就直接用）→ 用卡片模板导出；评论失败只提示，不导出
+async function genCmExport(ex) {
+    if (CMX) { toast('正在生成评论并导出，请稍等', 'mini'); return; }
+    const voice = V.voice; const key = ex.id + ':' + voice;
+    if (BUSY.has(key)) { toast(`${VOICES[voice]}评论正在生成，稍等再点`, 'mini'); return; }
+    S().lastVoice = voice; save();
+    const tplId = cmxTpl(voice);
+    CMX = { id: ex.id, step: 'cm' }; renderCmx();
+    try {
+        if (!commentsOf((CACHE || []).find(x => x.id === ex.id) || ex, voice).length) {
+            const refresh = () => { if (sheet && V.cur === ex.id && V.page === 'detail') { renderComments(); if (!BUSY.has(key)) renderDetailBits(); } };
+            const ok = await generateComments(ex, voice, refresh); // 失败时 generateComments 已提示
+            if (!ok) return;
+        }
+        CMX.step = 'img'; renderCmx();
+        await exportImage((CACHE || []).find(x => x.id === ex.id) || ex, tplId);
+    } finally { CMX = null; renderCmx(); }
 }
 
 /* ---------------- 1.3.0：生成方式（图片+评论一起 / 先评论 / 只图片） ---------------- */
