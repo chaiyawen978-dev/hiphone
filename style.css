@@ -244,11 +244,11 @@
 @keyframes sz-spin { to { transform: rotate(360deg); } }
 
 /* 选中文字浮动按钮 */
-#sz-selbtn { position: fixed; z-index: 99999; display: none; align-items: center; height: 36px; padding: 0 4px; border-radius: 99px;
+#sz-selbtn { position: fixed !important; z-index: 2147483600 !important; margin: 0 !important; transform: none; visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; box-sizing: border-box !important; width: auto !important; min-width: 0 !important; bottom: auto !important; right: auto !important; display: none !important; align-items: center; height: 36px; padding: 0 4px; border-radius: 99px;
     border: 1px solid #d9dce2; background: linear-gradient(180deg, #ffffff, #eef0f3); box-shadow: 0 6px 18px rgba(20,24,32,.18), 0 1px 2px rgba(0,0,0,.08); -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 #sz-selbtn button { border: 0; background: none; color: #2b2d31; font-size: 14px; font-weight: 600; padding: 0 13px; height: 34px; cursor: pointer; font-family: inherit; }
 #sz-selbtn i { width: 1px; height: 16px; background: #d9dce2; }
-#sz-selbtn.show { display: inline-flex; animation: sz-pop .16s ease-out; }
+#sz-selbtn.show { display: inline-flex !important; animation: sz-pop .16s ease-out; }
 @keyframes sz-pop { from { transform: scale(.85); opacity: 0; } }
 
 #sz-mini-toast { position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translate(-50%, -16px); z-index: 100010; background: rgba(40,42,46,.92); color: #fff;

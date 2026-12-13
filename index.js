@@ -2,12 +2,16 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.4.1', d: '2026-12-14', items: [
+        '修复部分美化主题下长按选字后不出书摘按钮',
+        '美化框、自定义面板里的文字选中后也能摘录',
+    ] },
     { v: '1.4.0', d: '2026-12-14', items: [
         '修复长按选中后不出书摘按钮',
         '状态栏、小剧场里的文字也能选中摘录',
@@ -581,11 +585,16 @@ function szSkipEl(n) {
 const SZ_SEL_SKIP = 'pre,script,style,template,noscript,iframe,svg,canvas,img,video,audio,object,embed,button,input,textarea,select,.hljs,.code-copy,.mes_reasoning,.mes_reasoning_details,.sz-root';
 function szSelSkipEl(n) {
     if (n.matches(SZ_SEL_SKIP)) return true;
-    if (/^(think|thinking|reasoning|reflection)$/i.test(n.localName)) return true;
+    if (/^(think|thinking|reasoning|reflection|ba-frame)$/i.test(n.localName)) return true;
     if (n.hidden) return true;
+    // 1.4.1：只按 display:none 跳过整块；visibility:hidden 的父元素里子元素可以设回 visible（不少美化这么写），改为逐个文字节点判断
     let cs = null; try { cs = getComputedStyle(n); } catch (e) { /* */ }
-    if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse')) return true;
+    if (cs && cs.display === 'none') return true;
     return false;
+}
+function szTxtHidden(t) {
+    const p = t.parentElement; if (!p) return false;
+    try { const v = getComputedStyle(p).visibility; return v === 'hidden' || v === 'collapse'; } catch (e) { return false; }
 }
 function liveRangeText(host, range, explicit) {
     let out = '';
@@ -599,6 +608,7 @@ function liveRangeText(host, range, explicit) {
             if (n === range.startContainer) a = range.startOffset;
             if (n === range.endContainer) z = range.endOffset;
             s = s.slice(a, z);
+            if (explicit && s && szTxtHidden(n)) return;
             out += isPre(n.parentElement) ? s : s.replace(/[\n\r\t ]+/g, ' ');
             return;
         }
@@ -620,28 +630,106 @@ function rangeText(range, host) { return cleanCaptured(liveRangeText(host, range
 // 选中文字只整理空白和分段，不再按「像状态栏」删行
 function normSel(t) { return String(t || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').split('\n').map(x => x.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n'); }
 function selRangeText(range, host) { return normSel(liveRangeText(host, range, true)); }
-function selInfo() {
-    const sel = window.getSelection(); if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+/* 1.4.1：选区判定改为「宽进」——只要选中的文字落在 #chat 里任意一条 .mes 里（任意层级），就出按钮。
+   - 先按 1.4.0 的方式只取 .mes_text 里选中的部分（保留分段、去掉代码/思考）
+   - 选区不在 .mes_text 里（美化把正文放在别处、自定义 HTML 面板）→ 退回整条 .mes（去掉名字/时间/按钮/头像框）
+   - 上面都取不到字（主题的 visibility / 包裹层让遍历取空）→ 退回浏览器自己的 sel.toString()
+   - 只有选区整个落在真正的代码块 / 思考过程里才不出按钮
+   - 美化 iframe（同源 srcdoc）里的选区也能识别 */
+const SZ_MES_META = '.ch_name,.name_text,.mes_buttons,.extraMesButtons,.mes_edit_buttons,.mesIDDisplay,.mes_timer,.tokenCounterDisplay,.timestamp,.mes_timestamp,.avatar,.mesAvatarWrapper,.swipe_left,.swipe_right,.swipeRightBlock,.swipes-counter,.mes_reasoning_details,.mes_reasoning,.sz-root,ba-frame';
+const SZ_CODE_SEL = 'pre,.hljs,think,thinking,reasoning,.mes_reasoning,.mes_reasoning_details';
+function szTopMes(n) {
+    if (!n || !n.closest) return null;
+    let m = n.closest('#chat .mes') || n.closest('#chat [mesid]');
+    // 嵌套的 .mes / [mesid]（美化里自带的同名元素）→ 取最外层那条真正的消息
+    while (m) { const up = m.parentElement && (m.parentElement.closest('#chat .mes') || m.parentElement.closest('#chat [mesid]')); if (!up) break; m = up; }
+    return m;
+}
+function szMesEditing(m) { return !!m.querySelector('.mes_edit_buttons:not([style*="none"]) textarea, textarea.edit_textarea'); }
+function szMesRangeText(range, m) {
+    // 整条 .mes 当宿主时去掉名字、时间、按钮等
+    let out = '';
+    try {
+        const r = range.cloneRange();
+        const all = document.createRange(); all.selectNodeContents(m);
+        if (r.compareBoundaryPoints(Range.START_TO_START, all) < 0) r.setStart(all.startContainer, all.startOffset);
+        if (r.compareBoundaryPoints(Range.END_TO_END, all) > 0) r.setEnd(all.endContainer, all.endOffset);
+        const tw = document.createTreeWalker(m, NodeFilter.SHOW_TEXT, { acceptNode: t => t.parentElement?.closest(SZ_MES_META + ',script,style,' + SZ_CODE_SEL) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+        let t; while ((t = tw.nextNode())) {
+            if (!r.intersectsNode(t)) continue;
+            let x = t.data, a0 = 0, z0 = x.length;
+            if (t === r.startContainer) a0 = r.startOffset; if (t === r.endContainer) z0 = r.endOffset;
+            x = x.slice(a0, z0); if (x && !szTxtHidden(t)) out += x;
+        }
+    } catch (e) { /* */ }
+    return normSel(out);
+}
+function selInfoDoc(sel, frame) {
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const raw = normSel(sel.toString()); if (!raw) return null;
     const range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
-    if (!node || node.closest('textarea, input, .mes_edit, .sz-root')) return null;
-    // 选区所在的每条消息正文（跨消息拖选时按聊天顺序全取，只取选中的部分）
-    const own = node.closest?.(MES_SEL);
-    let hosts;
-    if (own) hosts = [own.querySelector('.mes_text')].filter(Boolean);
-    else {
-        const chat = node.closest?.('#chat') || (node.querySelector?.('#chat .mes_text, .mes_text') ? node : null); if (!chat) return null;
-        hosts = [...chat.querySelectorAll('.mes_text')];
+    if (!node) return null;
+    if (frame) {
+        // 美化 iframe 里的选区：属于 iframe 所在的那条消息
+        const m = szTopMes(frame); if (!m || szMesEditing(m)) return null;
+        if (node.closest?.('textarea, input, [contenteditable="true"], ' + SZ_CODE_SEL)) return null;
+        return { text: raw, mesEl: m, mesEls: [m], range, sel: range, frame, at: Date.now() };
     }
+    if (node.closest('textarea, input, [contenteditable="true"], .mes_edit, .sz-root')) return null;
+    const chat = document.getElementById('chat'); if (!chat) return null;
+    if (!chat.contains(node) && !node.contains(chat)) return null;
+    // 选区整个落在真正的代码块 / 思考过程里 → 不出按钮
+    if (node.closest(SZ_CODE_SEL)) return null;
+    const own = szTopMes(node);
+    let mes;
+    if (own) mes = [own];
+    else mes = [...chat.querySelectorAll('.mes')].filter(m => !m.parentElement?.closest('.mes')).filter(m => { try { return range.intersectsNode(m); } catch (e) { return false; } });
     const parts = [];
-    for (const h of hosts) {
-        const m = h.closest(MES_SEL); if (!m || m.querySelector('.mes_edit_buttons:not([style*="none"]) textarea')) continue;
-        try { if (!range.intersectsNode(h)) continue; } catch (e) { continue; }
-        const t = selRangeText(range, h); if (t) parts.push({ m, t, n: t.replace(/\s+/g, '').length });
+    for (const m of mes) {
+        if (szMesEditing(m)) continue;
+        let t = '';
+        const h = m.querySelector('.mes_text');
+        let inText = false; try { inText = !!h && range.intersectsNode(h); } catch (e) { /* */ }
+        if (inText) t = selRangeText(range, h);
+        if (!t) t = szMesRangeText(range, m);
+        if (t) parts.push({ m, t, n: t.replace(/\s+/g, '').length });
     }
-    if (!parts.length) return null;
-    const best = parts.reduce((a, b) => (b.n > a.n ? b : a));
+    if (!parts.length) {
+        // 遍历取不到字，但选区确实在某条消息里：直接用浏览器给的选中文字
+        const m = own || szTopMes(sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement) || szTopMes(sel.focusNode?.nodeType === 1 ? sel.focusNode : sel.focusNode?.parentElement);
+        if (!m || szMesEditing(m)) return null;
+        parts.push({ m, t: raw, n: raw.length });
+    }
+    const best = parts.reduce((x, y) => (y.n > x.n ? y : x));
     return { text: parts.map(x => x.t).join('\n'), mesEl: best.m, mesEls: parts.map(x => x.m), range, sel: range, at: Date.now() };
+}
+let selFrame = null; // 最近一次有选区的美化 iframe
+function selInfo() {
+    let info = null;
+    try { info = selInfoDoc(window.getSelection(), null); } catch (e) { info = null; }
+    if (info) return info;
+    if (selFrame) {
+        try {
+            if (!selFrame.isConnected) { selFrame = null; return null; }
+            return selInfoDoc(selFrame.contentWindow?.getSelection(), selFrame);
+        } catch (e) { selFrame = null; }
+    }
+    return null;
+}
+// 同源的美化 iframe：把它们的选区事件也接进来
+function szHookFrames(root = document.getElementById('chat')) {
+    if (!root) return;
+    root.querySelectorAll('iframe').forEach(f => {
+        const hook = () => {
+            let d = null; try { d = f.contentDocument; } catch (e) { return; }
+            if (!d || d.__szSel) return; d.__szSel = true;
+            d.addEventListener('selectionchange', () => { selFrame = f; onSelChange(); });
+            ['touchend', 'pointerup', 'mouseup', 'contextmenu'].forEach(t => d.addEventListener(t, () => { selFrame = f; selKick(); }, { passive: true }));
+        };
+        if (!f.__szHook) { f.__szHook = true; f.addEventListener('load', hook); }
+        hook();
+    });
 }
 function ensureSelBtn() {
     if (selBtn) return selBtn;
@@ -664,23 +752,33 @@ function ensureSelBtn() {
 }
 function hideSelBtn() { if (selBtn) selBtn.classList.remove('show'); }
 let selTimer = 0, hideTimer = 0;
+function selCheck() {
+    const info = selInfo();
+    if (!info) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!selInfo()) { hideSelBtn(); lastSel = null; } }, 350); return; }
+    clearTimeout(hideTimer);
+    lastSel = info; placeSelBtn(info.sel, info.frame);
+}
 function onSelChange() {
     if (!S().selBtn) return;
     clearTimeout(selTimer);
-    selTimer = setTimeout(() => {
-        const info = selInfo();
-        if (!info) { clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!selInfo()) { hideSelBtn(); lastSel = null; } }, 350); return; }
-        clearTimeout(hideTimer);
-        lastSel = info; placeSelBtn(info.sel);
-    }, 180);
+    selTimer = setTimeout(selCheck, 180);
 }
-function placeSelBtn(range) {
+// 1.4.1：安卓长按选字有时 selectionchange 来得早（选区还没定）或被系统菜单打断，抬手 / contextmenu 后再补查两次
+function selKick() {
+    if (!S().selBtn) return;
+    setTimeout(selCheck, 260); setTimeout(selCheck, 700);
+}
+function placeSelBtn(range, frame) {
     const b = ensureSelBtn();
-    const rects = Array.from(range.getClientRects()).filter(r => r.width || r.height);
-    const all = range.getBoundingClientRect();
+    if (b.parentNode !== document.body || document.body.lastElementChild !== b) document.body.appendChild(b); // 主题/扩展后加的全屏层盖不住
+    let ox = 0, oy = 0;
+    if (frame) { try { const fr = frame.getBoundingClientRect(); ox = fr.left + frame.clientLeft; oy = fr.top + frame.clientTop; } catch (e) { /* */ } }
+    const mv = r => ({ left: r.left + ox, right: r.right + ox, top: r.top + oy, bottom: r.bottom + oy, width: r.width, height: r.height });
+    const rects = Array.from(range.getClientRects()).filter(r => r.width || r.height).map(mv);
+    const all = mv(range.getBoundingClientRect());
     const vw = window.innerWidth, vh = (window.visualViewport?.height || window.innerHeight);
     // 以拖动中的那个手柄（focus）为准；长选区的首行通常在屏幕外
-    const sel = window.getSelection();
+    const sel = frame ? frame.contentWindow?.getSelection() : window.getSelection();
     let back = false;
     try { back = !!sel?.focusNode && sel.focusNode === range.startContainer && sel.focusOffset === range.startOffset && !range.collapsed; } catch (e) { /* */ }
     const textR = rects.filter(r => r.height < 80); // 去掉整段 <p> 的大框，只留文字行
@@ -5278,7 +5376,7 @@ function init() {
     }, true);
     const chat = () => document.getElementById('chat');
     let mo = null;
-    const watch = () => { const c = chat(); if (!c || mo) return; mo = new MutationObserver(() => { clearTimeout(watch._t); watch._t = setTimeout(() => { addMesButtons(); applyMarks(); }, 60); }); mo.observe(c, { childList: true, subtree: true }); };
+    const watch = () => { const c = chat(); if (!c || mo) return; mo = new MutationObserver(() => { clearTimeout(watch._t); watch._t = setTimeout(() => { addMesButtons(); applyMarks(); szHookFrames(); }, 60); }); mo.observe(c, { childList: true, subtree: true }); };
     watch();
     try {
         const { eventSource, eventTypes: E } = ctx();
@@ -5288,8 +5386,10 @@ function init() {
         }
     } catch (e) { /* ignore */ }
     document.addEventListener('selectionchange', onSelChange);
+    ['touchend', 'pointerup', 'mouseup', 'contextmenu'].forEach(t => document.addEventListener(t, e => { if (e.target?.closest?.('#chat')) selKick(); }, { passive: true }));
+    szHookFrames();
     bindLongPress(); bindMarks();
-    document.addEventListener('scroll', () => { if (selBtn?.classList.contains('show')) { const i = selInfo(); if (i) placeSelBtn(i.sel); else hideSelBtn(); } }, true);
+    document.addEventListener('scroll', () => { if (selBtn?.classList.contains('show')) { const i = selInfo(); if (i) placeSelBtn(i.sel, i.frame); else hideSelBtn(); } }, true);
     let tries = 0;
     const t = setInterval(() => { ui(); watch(); if ((document.getElementById('sz-settings') && document.getElementById('sz-wand') && mo) || ++tries > 30) clearInterval(t); }, 1000);
     setTimeout(showChangelog, 1400);
