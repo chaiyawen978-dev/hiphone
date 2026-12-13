@@ -2,39 +2,106 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
+// 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
-    '1.3.1：每个图片模板都能单独改颜色和字体：选模板时点「调整颜色 / 字体」，背景、纸张、正文、主题色等随便调，字体可选黑体 / 宋体 / 楷体 / 文楷 / 仿宋 / 圆体 / 等宽等，还能调整体字号；预览实时变化，按模板分别保存，「恢复默认」一键还原；配色预设（如墨黑）照常可用，导出的图片同样生效',
-    '1.3.1：设置里的「备份与恢复」升级：一个 JSON 文件导出全部数据（摘录、收藏、评论、TA的回信、批注、头像截取、每个模板的颜色 / 字体 / 图片调整和其他设置）；导入时先检查文件，可选「合并」或「覆盖」（覆盖前会再确认），导入后显示各项数量',
-    '1.3.0：新增 7 个模板：磁带封套（A/B 面曲目）、弹幕截图（AI 弹幕刷屏 + 字幕）、游戏对话框（立绘 + 名字牌 + 存档读档）、签文（第几签 / 上上签，可让角色亲自解签）、杂志内页（竖排引语）、日记本（天气 + 和纸胶带）、电影海报（台词当标语）',
-    '1.3.0：选图片模板改成左右滑动，每张都是用你这句话实时生成的预览，可按类别筛选；选好后可选「图片+评论一起生成」「先生成评论，再生成图片」或「只生成图片」，会记住你的选择',
-    '1.3.0：「一起生成」时评论请求和图片渲染同时进行，各自显示进度，一个失败不影响另一个；评论到了自动放进图片',
-    '1.3.0：摘录详情新增「TA的回信」：角色读了你摘的这句话，按角色卡和聊天上下文用自己的口吻给你回信，可重新生成，可附在导出图片里',
-    '1.3.0：多选摘录后可「导出」成一张长图或九宫格（最多 9 条），可选用哪个模板',
-    '1.3.0：打开文件夹后，里面也跟着书架风格变：iOS 文件 / 相册（全屏左右滑看）/ 摊开的书页 / 档案袋 / 唱片曲目表 / 软木板拍立得 / 借阅卡；搜索、排序、收藏、语录本、多选导出照常可用',
-    '1.3.0：新增深色模式（设置里可选跟随系统 / 浅色 / 深色）',
-    '1.2.14：删除「划线」功能，选中文字只显示「摘录」；之前画的划线也一并清除',
-    '1.2.13：选中文字可「划线」，颜色可选可自定义；点划线可直接生成评论 / 摘录 / 换色 / 删除。文件夹里新增「语录本」：按时间排成可翻页的本子，可导出长图',
-    '1.2.12：书架封面改用高清原图（之前用的是 160px 小头像，所以糊）',
-    '1.2.11：豆包模板改成「豆包回复角色」：角色的话作为发给豆包的消息，豆包在下面回复点评，附猜你想问（旧的豆包评论需重新生成）',
-    '1.2.10：修复选择图片模板时卡片预览（如校园卡片）在手机上滑不动',
-    '1.2.9：选择图片模板时下方预览可以上下滑动看完整卡片',
-    '1.2.8：书架记住你选的风格（摘录后、重开、刷新都不再变回默认）；摘录状态栏等代码内容时只保留文字，去掉代码和标签（旧摘录显示时也会清理）',
-    '1.2.7：导出新增「校园卡片」模板；头像改成手动截取：在裁剪框里用手指拖动图片定位、双指或 +/− 缩放，所见即所得，截取结果自动保存并用在所有模板和书架上',
-    '1.2.6：修复书架和文件夹列表在手机上无法往下滑动的问题',
-    '1.2.4：书架右上新增「风格」切换：iOS 文件夹（默认）/ 实木书架 / 档案盒 / 唱片架 / 拍立得墙 / 校园卡片',
-    '1.2.5：唱片架改为圆形黑胶唱片（头像圆标居中）；书架新增「iOS 相册」风格；导出新增「相册」模板',
-    '1.2.3：黑胶唱片改成居中的整张唱片，角色头像做成正中的圆形标签（带白边和中心孔），「调整图片」可调圆标大小、缩放和位置',
-    '1.2.2：模板里的头像 / 封面 / 照片都能自己调大小、图内缩放、拖动位置（详情页预览下方「调整图片」，按模板保存，导出同样生效）；黑胶唱片露出完整标签和中心孔、曲目直接用原文；书架文件夹改成纯 iOS 蓝色文件夹',
-    '书摘本首页改成「书架」：按角色自动分成文件夹（仿 iOS 文件 App），可切换网格 / 列表、按最近 / 名称 / 数量排序；点文件夹看该角色的摘录，「全部」看所有',
-    '新增 19 个图片模板：AO3 作品页、LOFTER、番茄/起点段评、Kindle 标注、微信聊天、iMessage、微博热搜、豆瓣小组、知乎回答、QQ 空间说说、拍立得、票根、书签、明信片、便利贴墙、小票、黑胶唱片封套、报纸剪报、歌单封面',
-    '新增 7 种评论口吻：AO3（中英混评 + 角色本人自评）、Lofter、段评、微博、豆瓣、知乎、QQ空间，生成后照旧存进这条书摘',
-    'AO3「角色自评」：角色用自己的口吻评论自己说的这句话，显示在评论区最上面',
-    '有角色头像 / 名字 / 日期的模板都用这条摘录的真实数据；长文自动缩小字号或延长卡片',
-    '选模板弹窗里的模板网格可以上下滑动，预览不再被挤到下面',
+    { v: '1.3.2', d: '2026-12-13', items: [
+        '新增「更新记录」页面：设置里点「更新记录」打开，最新版本在最上面，以前每个版本更新了什么都能展开看；更新弹窗只显示这次的内容，点「查看全部更新记录」跳到这个页面',
+    ] },
+    { v: '1.3.1', d: '2026-12-13', items: [
+        '每个图片模板都能单独改颜色和字体：选模板时点「调整颜色 / 字体」，背景、纸张、正文、主题色等随便调，字体可选黑体 / 宋体 / 楷体 / 文楷 / 仿宋 / 圆体 / 等宽等，还能调整体字号；预览实时变化，按模板分别保存，「恢复默认」一键还原；配色预设（如墨黑）照常可用，导出的图片同样生效',
+        '设置里的「备份与恢复」升级：一个 JSON 文件导出全部数据（摘录、收藏、评论、TA的回信、批注、头像截取、每个模板的颜色 / 字体 / 图片调整和其他设置）；导入时先检查文件，可选「合并」或「覆盖」（覆盖前会再确认），导入后显示各项数量',
+    ] },
+    { v: '1.3.0', d: '2026-12-13', items: [
+        '新增 7 个模板：磁带封套（A/B 面曲目）、弹幕截图（AI 弹幕刷屏 + 字幕）、游戏对话框（立绘 + 名字牌 + 存档读档）、签文（第几签 / 上上签，可让角色亲自解签）、杂志内页（竖排引语）、日记本（天气 + 和纸胶带）、电影海报（台词当标语）',
+        '选图片模板改成左右滑动，每张都是用你这句话实时生成的预览，可按类别筛选；选好后可选「图片+评论一起生成」「先生成评论，再生成图片」或「只生成图片」，会记住你的选择',
+        '「一起生成」时评论请求和图片渲染同时进行，各自显示进度，一个失败不影响另一个；评论到了自动放进图片',
+        '摘录详情新增「TA的回信」：角色读了你摘的这句话，按角色卡和聊天上下文用自己的口吻给你回信，可重新生成，可附在导出图片里',
+        '多选摘录后可「导出」成一张长图或九宫格（最多 9 条），可选用哪个模板',
+        '打开文件夹后，里面也跟着书架风格变：iOS 文件 / 相册（全屏左右滑看）/ 摊开的书页 / 档案袋 / 唱片曲目表 / 软木板拍立得 / 借阅卡；搜索、排序、收藏、语录本、多选导出照常可用',
+        '新增深色模式（设置里可选跟随系统 / 浅色 / 深色）',
+    ] },
+    { v: '1.2.14', d: '2026-12-13', items: [
+        '删除「划线」功能，选中文字只显示「摘录」；之前画的划线也一并清除',
+    ] },
+    { v: '1.2.13', d: '2026-12-13', items: [
+        '选中文字可「划线」，颜色可选可自定义；点划线可直接生成评论 / 摘录 / 换色 / 删除。文件夹里新增「语录本」：按时间排成可翻页的本子，可导出长图',
+    ] },
+    { v: '1.2.12', d: '2026-12-13', items: [
+        '书架封面改用高清原图（之前用的是 160px 小头像，所以糊）',
+    ] },
+    { v: '1.2.11', d: '2026-12-13', items: [
+        '豆包模板改成「豆包回复角色」：角色的话作为发给豆包的消息，豆包在下面回复点评，附猜你想问（旧的豆包评论需重新生成）',
+    ] },
+    { v: '1.2.10', d: '2026-12-13', items: [
+        '修复选择图片模板时卡片预览（如校园卡片）在手机上滑不动',
+    ] },
+    { v: '1.2.9', d: '2026-12-13', items: [
+        '选择图片模板时下方预览可以上下滑动看完整卡片',
+    ] },
+    { v: '1.2.8', d: '2026-12-13', items: [
+        '书架记住你选的风格（摘录后、重开、刷新都不再变回默认）；摘录状态栏等代码内容时只保留文字，去掉代码和标签（旧摘录显示时也会清理）',
+    ] },
+    { v: '1.2.7', d: '2026-12-12', items: [
+        '导出新增「校园卡片」模板；头像改成手动截取：在裁剪框里用手指拖动图片定位、双指或 +/− 缩放，所见即所得，截取结果自动保存并用在所有模板和书架上',
+    ] },
+    { v: '1.2.6', d: '2026-12-12', items: [
+        '修复书架和文件夹列表在手机上无法往下滑动的问题',
+    ] },
+    { v: '1.2.5', d: '2026-12-12', items: [
+        '唱片架改为圆形黑胶唱片（头像圆标居中）；书架新增「iOS 相册」风格；导出新增「相册」模板',
+    ] },
+    { v: '1.2.4', d: '2026-12-12', items: [
+        '书架右上新增「风格」切换：iOS 文件夹（默认）/ 实木书架 / 档案盒 / 唱片架 / 拍立得墙 / 校园卡片',
+    ] },
+    { v: '1.2.3', d: '2026-12-12', items: [
+        '黑胶唱片改成居中的整张唱片，角色头像做成正中的圆形标签（带白边和中心孔），「调整图片」可调圆标大小、缩放和位置',
+    ] },
+    { v: '1.2.2', d: '2026-12-12', items: [
+        '模板里的头像 / 封面 / 照片都能自己调大小、图内缩放、拖动位置（详情页预览下方「调整图片」，按模板保存，导出同样生效）；黑胶唱片露出完整标签和中心孔、曲目直接用原文；书架文件夹改成纯 iOS 蓝色文件夹',
+    ] },
+    { v: '1.2.1', d: '2026-12-12', items: [
+        '书摘本首页改成「书架」：按角色自动分成文件夹（仿 iOS 文件 App），可切换网格 / 列表、按最近 / 名称 / 数量排序；点文件夹看该角色的摘录，「全部」看所有',
+    ] },
+    { v: '1.2.0', d: '2026-12-12', items: [
+        '新增 19 个图片模板：AO3 作品页、LOFTER、番茄/起点段评、Kindle 标注、微信聊天、iMessage、微博热搜、豆瓣小组、知乎回答、QQ 空间说说、拍立得、票根、书签、明信片、便利贴墙、小票、黑胶唱片封套、报纸剪报、歌单封面',
+        '新增 7 种评论口吻：AO3（中英混评 + 角色本人自评）、Lofter、段评、微博、豆瓣、知乎、QQ空间，生成后照旧存进这条书摘',
+        'AO3「角色自评」：角色用自己的口吻评论自己说的这句话，显示在评论区最上面',
+        '有角色头像 / 名字 / 日期的模板都用这条摘录的真实数据；长文自动缩小字号或延长卡片',
+        '选模板弹窗里的模板网格可以上下滑动，预览不再被挤到下面',
+    ] },
+    { v: '1.1.0', d: '2026-12-12', items: [
+        '章节可以自定义了：每条摘录都能改章节名或不显示，设置里还能改默认格式（如「第{n}话」）或整体关闭',
+        '网易云模板改成「评论区」：这句话变成角色的一条热评（头像、昵称、点赞、时间），下面是网友回复',
+        '选中文字浮出的「摘录」按钮去掉了前面的引号图标',
+        '生成的评论、导出的图片都会自动存进这条书摘：详情页「已生成图片」可再看、再保存、删除',
+        '导出图片前先选模板，默认用你上次选的；生成评论不会再偷偷把模板换成海棠',
+        '「自定义」模板升级：背景图、字号、字色、对齐、引号、角色名 / 头像 / 日期 / 章节 / 出处 / 评论显示都能调',
+        '豆包模板重做：顶部是角色头像和名字，气泡和字号像豆包 App；小红书改成角色发的笔记（头像、关注、正文、点赞收藏评论）',
+        '备忘录改成正常字号，标题默认不显示（可选用首行或自己写）',
+        '修复字幕模板背景重复、长文溢出；修复信纸横线和文字错位、白底块和多余竖线',
+    ] },
+    { v: '1.0.6', d: '2026-12-12', note: '含 1.0.6 及更早版本', items: [
+        '修复：详情页偶尔整页往左偏移、标题和内容被切掉的问题',
+        '卡片可以自己调颜色了：每个模板都能改背景、纸张、正文、主题色、次要文字、评论区颜色，点「调色」即可，随时「恢复默认」',
+        '新增「自定义」模板：干净的极简卡片，颜色、字号、圆角、头像 / 日期 / 出处 / 评论显示都由你决定，评论口吻自选',
+        '新增 7 款模板：网易云热评、微信朋友圈、小红书笔记、微信读书划线、电影字幕截图、手写信纸、豆包 AI 对话，评论口吻跟着平台走',
+        '没生成评论时，卡片不再显示空的评论区，干干净净到摘录结束',
+        '摘录弹窗里直接「生成评论」「生成图片」，自动保存，不用再进书摘本',
+        '长按改回系统选字：长按后拖动蓝色把手选出想要的那一小段，再点选区下方的「摘录」',
+        '想长按直接收整条消息，可在设置里打开',
+        '修复：安卓上长按消息、选中文字没有反应（兼容自定义美化主题）',
+        '新增：长按聊天消息直接摘录（可在设置里关闭）',
+        '全新扩展「书摘」上线',
+        '聊天里选中文字点「摘录」，或点消息工具栏的书签按钮，一键存进书摘本',
+        '自动记下角色、头像、聊天、说这句话的日期时间，可改文字、写批注、加标签',
+        '书摘本：按角色筛选、搜索、按时间排序、收藏、多选删除，支持导出 / 导入备份',
+        'AI 生成读者评论：海棠评论区 / 晋江评论 / 推特回复，三种口吻随模板切换，可重新生成',
+        '内置 5 款卡片模板：海棠评论区、晋江文学城、推特 / X、iPhone 备忘录、纸质书页，一键导出 PNG',
+    ] },
 ];
 const DB_NAME = 'st_shuzhai';
 const STORE = 'excerpts';
@@ -3463,6 +3530,7 @@ function openBook() {
       </section>
       <section class="sz-page sz-p-detail"></section>
       <section class="sz-page sz-p-settings"></section>
+      <section class="sz-page sz-p-changelog"></section>
     </div>
   </div>
 </div>`);
@@ -3650,6 +3718,8 @@ function bindBook() {
             const act = b.dataset.act;
             if (act === 'close') closeBook();
             else if (act === 'settings') { renderSettings(); go('settings'); }
+            else if (act === 'changelog') openChangelog();
+            else if (act === 'clback') closeChangelog();
             else if (act === 'back') { if (V.direct && V.page === 'detail') { closeBook(); return; } go('list'); renderList(); }
             else if (act === 'shelf') { V.folder = null; V.who = '*'; V.fav = false; V.select = false; V.sel.clear(); V.q = ''; sheet.querySelector('.sz-q').value = ''; renderList(); }
             else if (act === 'shelfstyle') renderStyleMenu();
@@ -4518,6 +4588,9 @@ function renderSettings() {
     <p class="sz-hint">导出一个 JSON 文件，包含全部摘录、收藏、评论、TA的回信、批注、头像截取，以及每个模板的颜色 / 字体 / 图片调整和其他设置（不含已生成的图片）。导入时可选合并或覆盖。</p>
     <button class="sz-btn sz-btn-danger sz-wide" data-act="wipe">${ICON.trash}清空书摘本</button>
   </section>
+  <section class="sz-card sz-cl-entry-card">
+    <button class="sz-cl-entry" data-act="changelog" type="button"><span class="sz-row-l">更新记录</span><span class="sz-cl-entry-r"><em>v${VERSION}</em>${ICON.back}</span></button>
+  </section>
   <p class="sz-ver">书摘 v${VERSION}</p>
 </div>`;
     p.querySelectorAll('[data-k]').forEach(i => i.addEventListener('change', () => { S()[i.dataset.k] = i.checked; save(); if (i.dataset.k === 'selBtn' && !i.checked) hideSelBtn(); }));
@@ -4680,20 +4753,62 @@ function addWandItem() {
     menu.appendChild(it);
 }
 
-/* ---------------- 更新弹窗 ---------------- */
+/* ---------------- 1.3.2：更新记录页 / 更新弹窗 ---------------- */
+function clItems(e) { return `<ul class="sz-cl-items">${e.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`; }
+function renderChangelog() {
+    const p = sheet.querySelector('.sz-p-changelog'); const [cur, ...old] = CHANGELOG;
+    p.innerHTML = `
+<header class="sz-head">
+  <button class="sz-icon-btn" data-act="clback" aria-label="返回">${ICON.back}</button>
+  <div class="sz-title sz-title-c"><b>更新记录</b></div><span class="sz-head-pad"></span>
+</header>
+<div class="sz-body sz-cl-body">
+  <section class="sz-cl-cur">
+    <div class="sz-cl-vh"><b>v${esc(cur.v)}</b><span class="sz-cl-tag">当前版本</span><small>${esc(cur.d)}</small></div>
+    ${clItems(cur)}
+  </section>
+  <div class="sz-cl-sec">以前的版本</div>
+  ${old.map(e => `<section class="sz-cl-old">
+    <button class="sz-cl-oh" type="button" aria-expanded="false"><b>v${esc(e.v)}</b><small>${esc(e.d)}${e.note ? ' · ' + esc(e.note) : ''}</small><span class="sz-cl-n">${e.items.length} 项</span><i class="sz-cl-chev">${ICON.back}</i></button>
+    <div class="sz-cl-ob"><div>${clItems(e)}</div></div>
+  </section>`).join('')}
+  <div class="sz-foot-space"></div>
+</div>`;
+    p.querySelectorAll('.sz-cl-oh').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation(); const sec = b.parentElement; const on = !sec.classList.contains('open'); sec.classList.toggle('open', on); b.setAttribute('aria-expanded', on ? 'true' : 'false'); }));
+}
+/* 从书摘本任意页（或更新弹窗）打开，返回回到来处；书摘本本来没打开则返回时关闭 */
+function openChangelog() {
+    const wasOpen = !!sheet && sheet.classList.contains('open');
+    if (!wasOpen) openBook();
+    V.clFrom = wasOpen ? (V.page === 'changelog' ? (V.clFrom || 'list') : V.page) : '_close';
+    renderChangelog();
+    sheet.querySelector('.sz-pages').dataset.from = V.clFrom;
+    go('changelog');
+    sheet.querySelector('.sz-p-changelog .sz-body').scrollTop = 0;
+}
+function closeChangelog() {
+    const from = V.clFrom || 'list';
+    if (from === '_close') { closeBook(); setTimeout(() => { if (V.page === 'changelog') go('list'); }, 340); return; }
+    go(from);
+}
 function showChangelog() {
     const s = S(); if (s.lastSeenVersion === VERSION) return;
+    const cur = CHANGELOG.find(e => e.v === VERSION) || CHANGELOG[0];
     const box = el(`
 <div class="sz-root sz-modal-ov sz-cl-ov">
   <div class="sz-modal sz-cl">
-    <div class="sz-cl-badge">v${VERSION}</div>
-    <h3>书摘 · 更新内容</h3>
-    <ul>${CHANGELOG.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-    <button class="sz-btn sz-btn-primary sz-wide" type="button">知道了</button>
+    <div class="sz-cl-badge">v${esc(cur.v)} · ${esc(cur.d)}</div>
+    <h3>书摘 · 本次更新</h3>
+    ${clItems(cur)}
+    <div class="sz-cl-btns">
+      <button class="sz-btn sz-btn-primary sz-wide" data-cl="ok" type="button">知道了</button>
+      <button class="sz-btn sz-wide" data-cl="all" type="button">查看全部更新记录</button>
+    </div>
   </div>
 </div>`);
     const close = () => { box.classList.remove('open'); setTimeout(() => box.remove(), 220); s.lastSeenVersion = VERSION; save(); };
-    box.querySelector('button').addEventListener('click', close);
+    box.querySelector('[data-cl="ok"]').addEventListener('click', close);
+    box.querySelector('[data-cl="all"]').addEventListener('click', () => { close(); openChangelog(); });
     box.addEventListener('click', e => { if (e.target === box) close(); });
     document.body.appendChild(box);
     requestAnimationFrame(() => box.classList.add('open'));
@@ -4734,7 +4849,7 @@ function init() {
     let tries = 0;
     const t = setInterval(() => { ui(); watch(); if ((document.getElementById('sz-settings') && document.getElementById('sz-wand') && mo) || ++tries > 30) clearInterval(t); }, 1000);
     setTimeout(showChangelog, 1400);
-    window.ShuZhai = { open: openBook, capture: openCapture, exportPng: cardToPng, version: VERSION, _parse: parseComments, _render: renderCard, _trace: TRACE, _batch: batchPng, _reply: genReply, _pick: pickTemplate };
+    window.ShuZhai = { open: openBook, changelog: openChangelog, capture: openCapture, exportPng: cardToPng, version: VERSION, _parse: parseComments, _render: renderCard, _trace: TRACE, _batch: batchPng, _reply: genReply, _pick: pickTemplate };
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
