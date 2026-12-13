@@ -2,11 +2,13 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.3.1：每个图片模板都能单独改颜色和字体：选模板时点「调整颜色 / 字体」，背景、纸张、正文、主题色等随便调，字体可选黑体 / 宋体 / 楷体 / 文楷 / 仿宋 / 圆体 / 等宽等，还能调整体字号；预览实时变化，按模板分别保存，「恢复默认」一键还原；配色预设（如墨黑）照常可用，导出的图片同样生效',
+    '1.3.1：设置里的「备份与恢复」升级：一个 JSON 文件导出全部数据（摘录、收藏、评论、TA的回信、批注、头像截取、每个模板的颜色 / 字体 / 图片调整和其他设置）；导入时先检查文件，可选「合并」或「覆盖」（覆盖前会再确认），导入后显示各项数量',
     '1.3.0：新增 7 个模板：磁带封套（A/B 面曲目）、弹幕截图（AI 弹幕刷屏 + 字幕）、游戏对话框（立绘 + 名字牌 + 存档读档）、签文（第几签 / 上上签，可让角色亲自解签）、杂志内页（竖排引语）、日记本（天气 + 和纸胶带）、电影海报（台词当标语）',
     '1.3.0：选图片模板改成左右滑动，每张都是用你这句话实时生成的预览，可按类别筛选；选好后可选「图片+评论一起生成」「先生成评论，再生成图片」或「只生成图片」，会记住你的选择',
     '1.3.0：「一起生成」时评论请求和图片渲染同时进行，各自显示进度，一个失败不影响另一个；评论到了自动放进图片',
@@ -312,7 +314,7 @@ function tplColors(id) {
     const c = {}; for (const k of Object.keys(d)) c[k] = hex6(o[k]) || d[k];
     return c;
 }
-function isCustomized(id) { const o = (S().colors || {})[id]; return !!o && Object.keys(o).some(k => hex6(o[k]) && hex6(o[k]) !== (TPL_COLORS[id] || {})[k]); }
+function isCustomized(id) { const fo = (S().tplFonts || {})[id]; if (fo && (fo.f || (fo.k && +fo.k !== 1))) return true; const o = (S().colors || {})[id]; return !!o && Object.keys(o).some(k => hex6(o[k]) && hex6(o[k]) !== (TPL_COLORS[id] || {})[k]); }
 function colorVars(id) {
     const c = tplColors(id); const pa = c.paper, tx = c.text, ac = c.accent;
     const bg = c.bg || pa, cm = c.cm || pa, sub = c.sub;
@@ -331,7 +333,7 @@ function colorVars(id) {
     return Object.entries(v).map(([k, x]) => `--c-${k}:${x};`).join('');
 }
 function cardStyle(id) {
-    let st = cardFontStyle() + colorVars(id);
+    let st = cardFontStyle() + colorVars(id) + tplFontStyle(id);
     if (id === 'custom') {
         const o = custOpt(); const c = tplColors('custom');
         st += `--c-r:${Math.max(0, Math.min(28, +o.radius || 0))}px;--c-fs:${o.fs}px;`;
@@ -1101,6 +1103,9 @@ const REGIONS = ['江苏', '上海', '浙江', '广东', '北京', '四川', '�
 const FRIENDS = ['阿柚', 'Momo', '小林', '周周', '橘子汽水', 'Ray', '芒果布丁', '陈同学'];
 function authorTag(voice) { return ['x', 'pyq', 'xhs', 'weibo', 'qzone', 'ao3'].includes(voice) ? '本人' : voice === 'douban' ? '楼主' : '作者'; }
 function renderCard(ex, tplId, opt = {}) {
+    return renderCard0(ex, tplId, opt).replace(/style="([^"]*)"/g, (a, st) => `style="${szScaleCss(st)}"`);
+}
+function renderCard0(ex, tplId, opt = {}) {
     const avS = avCropOf(ex) || ex.charAvatar || fullAvatarUrl(ex); // 旧摘录没存头像时用角色原图
     const s = S(); const t = tplOf(tplId); const r = rng(ex.id + t.id);
     const note = s.showNote && ex.note ? ex.note : '';
@@ -1376,6 +1381,42 @@ let CSS_MORE = '';
 const F_HAND = '"LXGW WenKai","LXGW WenKai Screen","霞鹜文楷","Kaiti SC","STKaiti","KaiTi","楷体","BiauKai","Xingkai SC","Ma Shan Zheng","Noto Serif SC",cursive,serif';
 const F_SERIF = '"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun","Noto Serif CJK SC",Georgia,serif';
 const F_MONO = '"SF Mono",Menlo,Consolas,"Courier New","Noto Sans Mono CJK SC","Noto Sans Mono",monospace';
+/* 1.3.1：每个模板可单独换字体 / 整体字号（S().tplFonts[id] = { f, k }） */
+const TPL_FONTS = {
+    '': { n: '模板默认', st: '' },
+    hei: { n: '黑体', st: '"PingFang SC","Hiragino Sans GB","Noto Sans SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif' },
+    song: { n: '宋体', st: F_SERIF },
+    kai: { n: '楷体', st: '"Kaiti SC","STKaiti","KaiTi","楷体","BiauKai","LXGW WenKai","霞鹜文楷","Noto Serif SC",serif' },
+    wenkai: { n: '文楷', st: F_HAND },
+    fang: { n: '仿宋', st: '"STFangsong","FangSong","仿宋","FangSong_GB2312","Noto Serif SC","Songti SC",serif' },
+    yuan: { n: '圆体', st: '"Yuanti SC","STYuanti","YouYuan","幼圆","Hiragino Maru Gothic ProN","Varela Round","PingFang SC","Noto Sans SC",sans-serif' },
+    sans: { n: '系统无衬线', st: '-apple-system,"Helvetica Neue",Arial,"PingFang SC","Noto Sans SC",sans-serif' },
+    georgia: { n: '西文衬线', st: 'Georgia,"Times New Roman",' + F_SERIF },
+    mono: { n: '等宽', st: F_MONO },
+};
+const TF_K = [0.8, 1.3];
+function tplFontOf(id) {
+    const o = (S().tplFonts || {})[id] || {};
+    const f = TPL_FONTS[o.f] ? o.f : ''; const k = clamp(+o.k || 1, TF_K[0], TF_K[1]);
+    return { f, k: Math.round(k * 100) / 100 };
+}
+function setTplFont(id, key, v) {
+    const s = S(); s.tplFonts = s.tplFonts || {}; const o = { ...(s.tplFonts[id] || {}), [key]: v };
+    if (!o.f) delete o.f; if (!o.k || +o.k === 1) delete o.k;
+    if (Object.keys(o).length) s.tplFonts[id] = o; else delete s.tplFonts[id];
+    save();
+}
+function tplFontStyle(id) {
+    const { f, k } = tplFontOf(id); let st = '';
+    if (f) st += `--szuf:${TPL_FONTS[f].st};`;
+    if (k !== 1) st += `--szk:${k};`;
+    return st;
+}
+// 卡片 CSS 里的 px 字号 / 行高都乘上 --szk（默认 1，不影响原样式）
+function szScaleCss(css) { return css.replace(/(font-size|line-height):(\d+(?:\.\d+)?)px/g, (a, p, n) => `${p}:calc(${n}px*var(--szk,1))`); }
+const CARD_FONT_CSS = `
+.szc[style*="--szuf"],.szc[style*="--szuf"] *{font-family:var(--szuf),"Apple Color Emoji","Noto Color Emoji" !important;}
+`;
 // 长文自动缩字：start 字以内用 base，之后每 per 字小 1px，最小 min
 function fz(text, base, min, start, per) { const L = Array.from(String(text || '')).length; return +Math.max(min, Math.min(base, base - Math.max(0, L - start) / per)).toFixed(1); }
 function plines(t) { return String(t).split(/\n+/).map(x => x.trim()).filter(Boolean); }
@@ -2787,7 +2828,7 @@ CSS_MORE += `
 /* MORE-TPL-END */
 
 /* 卡片样式：预览注入到页面，导出时原样嵌进 SVG */
-const CARD_CSS = `
+const CARD_CSS0 = `
 .szc{width:${CARD_W}px;box-sizing:border-box;position:relative;overflow:hidden;font-size:15px;line-height:1.6;color:var(--c-tx,#1f2329);background:var(--c-pa,#fff);text-align:left;
  font-family:var(--szf,-apple-system,"SF Pro Text","PingFang SC","Hiragino Sans GB","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif),"Apple Color Emoji","Noto Color Emoji","Segoe UI Emoji";
  -webkit-font-smoothing:antialiased;word-break:break-word;overflow-wrap:anywhere;letter-spacing:0;text-transform:none;text-shadow:none;}
@@ -3191,6 +3232,7 @@ const CARD_CSS = `
 .szc-cu .cu-rs{margin-top:6px;padding:2px 0 2px 10px;border-left:2px solid var(--c-ac25);font-size:13px;line-height:1.6;color:var(--c-tx2);}
 .szc-cu .cu-rs b{font-weight:600;}
 ` + CSS_MORE;
+const CARD_CSS = szScaleCss(CARD_CSS0) + CARD_FONT_CSS;
 function injectCardCss() {
     if (document.getElementById('sz-card-css')) return;
     const st = document.createElement('style'); st.id = 'sz-card-css'; st.textContent = CARD_CSS; document.head.appendChild(st);
@@ -3772,6 +3814,38 @@ async function renderImages() {
     }
 }
 /* ---------------- 调色面板 ---------------- */
+/* 1.3.1：颜色 / 字体调整（详情页「调整」和选模板时共用） */
+function colorRowsHtml(id) {
+    const c = tplColors(id); const keys = Object.keys(TPL_COLORS[id] || {});
+    const palOn = PALETTES.findIndex(x => keys.every(k => !x.c[k] || x.c[k] === c[k]) && keys.some(k => x.c[k]));
+    return `<div class="sz-pals">${PALETTES.map((x, i) => `<button type="button" class="sz-pal${i === palOn ? ' on' : ''}" data-pal="${i}"><i style="background:${x.c.paper};box-shadow:inset 0 0 0 9px ${x.c.bg}"><s style="background:${x.c.accent}"></s></i><span>${x.n}</span></button>`).join('')}</div>
+<div class="sz-tn-grid">${keys.map(k => `<label class="sz-tn-f"><span class="sz-tn-sw" style="background:${c[k]}"><input type="color" value="${c[k]}" data-ck="${k}" aria-label="${CFIELDS[k]}"></span><span class="sz-tn-l">${CFIELDS[k]}</span><input class="sz-tn-hex" type="text" value="${c[k]}" maxlength="7" spellcheck="false" autocomplete="off" data-hk="${k}"></label>`).join('')}</div>`;
+}
+function fontRowsHtml(id) {
+    const { f, k } = tplFontOf(id); const pc = Math.round(k * 100);
+    return `<div class="sz-tn-opts sz-tn-font">
+  <div class="sz-tn-row sz-tn-top"><span>字体</span><div class="sz-tn-tg sz-tn-fonts">${Object.entries(TPL_FONTS).map(([key, v]) => `<button type="button" data-tf="${key}" class="${f === key ? 'on' : ''}"${v.st ? ` style="font-family:${esc(v.st)}"` : ''}>${v.n}</button>`).join('')}</div></div>
+  ${id === 'custom' ? '' : `<div class="sz-tn-row"><span>整体字号</span><input class="sz-tn-range" type="range" min="${TF_K[0] * 100}" max="${TF_K[1] * 100}" step="5" value="${pc}" data-tk="1" aria-label="整体字号"><em class="sz-tn-rv sz-tn-rv-w">${pc}%</em></div>`}
+</div>`;
+}
+function bindTplTune(box, id, live, rerender) {
+    const keys = Object.keys(TPL_COLORS[id] || {});
+    const syncF = (k, v) => { box.querySelector(`[data-ck="${k}"]`).value = v; box.querySelector(`[data-hk="${k}"]`).value = v; box.querySelector(`[data-ck="${k}"]`).parentElement.style.background = v; };
+    box.querySelectorAll('[data-ck]').forEach(inp => inp.addEventListener('input', () => { const v = hex6(inp.value); if (!v) return; setColor(id, inp.dataset.ck, v); syncF(inp.dataset.ck, v); live(); }));
+    box.querySelectorAll('[data-hk]').forEach(inp => {
+        inp.addEventListener('input', () => { const v = hex6(inp.value); inp.classList.toggle('bad', !v && inp.value.length > 0); if (!v || inp.value.replace('#', '').length < 6) return; setColor(id, inp.dataset.hk, v); box.querySelector(`[data-ck="${inp.dataset.hk}"]`).value = v; box.querySelector(`[data-ck="${inp.dataset.hk}"]`).parentElement.style.background = v; live(); });
+        inp.addEventListener('change', () => { const v = hex6(inp.value) || tplColors(id)[inp.dataset.hk]; setColor(id, inp.dataset.hk, v); syncF(inp.dataset.hk, v); inp.classList.remove('bad'); live(); });
+    });
+    box.querySelectorAll('[data-pal]').forEach(b => b.addEventListener('click', () => {
+        const pc = PALETTES[+b.dataset.pal].c; const s = S(); s.colors = s.colors || {}; const cur = { ...(s.colors[id] || {}) };
+        keys.forEach(k => { if (pc[k]) cur[k] = pc[k]; });
+        if (keys.includes('link') && !pc.link) cur.link = mix(pc.accent, pc.text, .55);
+        s.colors[id] = cur; save(); rerender();
+    }));
+    box.querySelectorAll('button[data-tf]').forEach(b => b.addEventListener('click', () => { setTplFont(id, 'f', b.dataset.tf); box.querySelectorAll('button[data-tf]').forEach(x => x.classList.toggle('on', x === b)); live(); }));
+    const rk = box.querySelector('input[data-tk]');
+    rk?.addEventListener('input', () => { setTplFont(id, 'k', +rk.value / 100); rk.parentElement.querySelector('.sz-tn-rv').textContent = rk.value + '%'; live(); });
+}
 function setColor(id, k, v) { const s = S(); s.colors = s.colors || {}; s.colors[id] = s.colors[id] || {}; s.colors[id][k] = v; save(); }
 function setCust(k, v) { const s = S(); s.custom = { ...(s.custom || {}), [k]: v }; save(); }
 let tuneRaf = 0;
@@ -3781,8 +3855,7 @@ function renderTune() {
     const box = p.querySelector('.sz-tune'); const btn = p.querySelector('.sz-tune-btn');
     btn?.classList.toggle('on', !!V.tune); if (!box) return;
     box.hidden = !V.tune; if (!V.tune) { box.innerHTML = ''; return; }
-    const id = S().tpl; const t = tplOf(id); const c = tplColors(id); const keys = Object.keys(TPL_COLORS[id] || {});
-    const palOn = PALETTES.findIndex(x => keys.every(k => !x.c[k] || x.c[k] === c[k]) && keys.some(k => x.c[k]));
+    const id = S().tpl; const t = tplOf(id);
     const o = custOpt(); const s0 = S();
     const tg = list => list.map(([k, v]) => `<button type="button" data-cu="${k}" class="${o[k] ? 'on' : ''}">${v}</button>`).join('');
     const cust = id === 'notes' ? `
@@ -3802,22 +3875,10 @@ function renderTune() {
 </div>`;
     box.innerHTML = `
 <div class="sz-tn-head"><b>${esc(t.name)} · 调整</b><button type="button" class="sz-tn-reset" data-tn="reset">恢复默认</button></div>
-<div class="sz-pals">${PALETTES.map((x, i) => `<button type="button" class="sz-pal${i === palOn ? ' on' : ''}" data-pal="${i}"><i style="background:${x.c.paper};box-shadow:inset 0 0 0 9px ${x.c.bg}"><s style="background:${x.c.accent}"></s></i><span>${x.n}</span></button>`).join('')}</div>
-<div class="sz-tn-grid">${keys.map(k => `<label class="sz-tn-f"><span class="sz-tn-sw" style="background:${c[k]}"><input type="color" value="${c[k]}" data-ck="${k}" aria-label="${CFIELDS[k]}"></span><span class="sz-tn-l">${CFIELDS[k]}</span><input class="sz-tn-hex" type="text" value="${c[k]}" maxlength="7" spellcheck="false" autocomplete="off" data-hk="${k}"></label>`).join('')}</div>${cust}`;
-    const syncF = (k, v) => { box.querySelector(`[data-ck="${k}"]`).value = v; box.querySelector(`[data-hk="${k}"]`).value = v; box.querySelector(`[data-ck="${k}"]`).parentElement.style.background = v; };
-    box.querySelectorAll('[data-ck]').forEach(inp => inp.addEventListener('input', () => { const v = hex6(inp.value); if (!v) return; setColor(id, inp.dataset.ck, v); syncF(inp.dataset.ck, v); tuneLive(); }));
-    box.querySelectorAll('[data-hk]').forEach(inp => {
-        inp.addEventListener('input', () => { const v = hex6(inp.value); inp.classList.toggle('bad', !v && inp.value.length > 0); if (!v || inp.value.replace('#', '').length < 6) return; setColor(id, inp.dataset.hk, v); box.querySelector(`[data-ck="${inp.dataset.hk}"]`).value = v; box.querySelector(`[data-ck="${inp.dataset.hk}"]`).parentElement.style.background = v; tuneLive(); });
-        inp.addEventListener('change', () => { const v = hex6(inp.value) || tplColors(id)[inp.dataset.hk]; setColor(id, inp.dataset.hk, v); syncF(inp.dataset.hk, v); inp.classList.remove('bad'); tuneLive(); });
-    });
-    box.querySelectorAll('[data-pal]').forEach(b => b.addEventListener('click', () => {
-        const pc = PALETTES[+b.dataset.pal].c; const s = S(); s.colors = s.colors || {}; const cur = { ...(s.colors[id] || {}) };
-        keys.forEach(k => { if (pc[k]) cur[k] = pc[k]; });
-        if (keys.includes('link') && !pc.link) cur.link = mix(pc.accent, pc.text, .55);
-        s.colors[id] = cur; save(); renderDetailBits();
-    }));
+${colorRowsHtml(id)}${fontRowsHtml(id)}${cust}`;
+    bindTplTune(box, id, tuneLive, renderDetailBits);
     box.querySelector('[data-tn="reset"]').addEventListener('click', () => {
-        const s = S(); if (s.colors) delete s.colors[id]; if (id === 'custom') { const v = custOpt().voice; s.custom = { voice: v }; } if (id === 'notes') { s.ntTitle = 'none'; s.ntTitleText = ''; } save(); renderDetailBits(); toast('已恢复默认', 'mini');
+        const s = S(); if (s.colors) delete s.colors[id]; if (s.tplFonts) delete s.tplFonts[id]; if (id === 'custom') { const v = custOpt().voice; s.custom = { voice: v }; } if (id === 'notes') { s.ntTitle = 'none'; s.ntTitleText = ''; } save(); renderDetailBits(); toast('已恢复默认', 'mini');
     });
     box.querySelectorAll('button[data-cu]').forEach(b => b.addEventListener('click', () => { setCust(b.dataset.cu, !custOpt()[b.dataset.cu]); renderTune(); renderPreview(); }));
     box.querySelectorAll('button[data-cs]').forEach(b => b.addEventListener('click', () => { setCust(b.dataset.cs, b.dataset.v); if (b.dataset.cs === 'voice') { const tv = tplOf('custom').voice; if (tv) V.voice = tv; renderDetailBits(); return; } renderTune(); renderPreview(); }));
@@ -4099,7 +4160,7 @@ const TPL_CAT = { haitang: 'social', jjwxc: 'social', x: 'social', wyy: 'social'
 async function pickTemplate(ex) {
     injectCardCss();
     let cur = TPLS.some(t => t.id === S().tpl) ? S().tpl : TPLS[0].id; let cat = 'all';
-    let car = null, box = null, raf = 0;
+    let car = null, box = null, raf = 0, tuneOn = false, tnRaf = 0;
     const slides = () => [...car.querySelectorAll('.sz-car-sl:not([hidden])')];
     const drawSlide = sl => {
         if (!sl || sl.dataset.done) return; sl.dataset.done = '1';
@@ -4118,6 +4179,18 @@ async function pickTemplate(ex) {
         box.querySelector('.sz-gm-box').innerHTML = t.voice ? genModeList() : '<p class="sz-hint sz-gm-none">这个模板不含评论，直接生成图片。</p>';
         box.querySelector('.sz-pick-ok span').textContent = t.voice ? ({ both: '一起生成', cfirst: '先生成评论', img: '只生成图片' })[genMode()] : '生成图片';
         ss.slice(Math.max(0, i - 2), i + 3).forEach(drawSlide);
+        if (!(tuneOn && box.querySelector('.sz-pk-tune').dataset.t === cur)) renderPickTune();
+    };
+    // 1.3.1：给当前居中的模板调颜色 / 字体，预览实时变
+    const redrawCur = () => { cancelAnimationFrame(tnRaf); tnRaf = requestAnimationFrame(() => { const sl = car.querySelector(`.sz-car-sl[data-t="${cur}"]`); if (!sl) return; sl.dataset.done = ''; drawSlide(sl); const tb = box.querySelector('.sz-pk-tnbtn'); tb?.classList.toggle('tuned', isCustomized(cur)); }); };
+    const renderPickTune = () => {
+        const tb = box.querySelector('.sz-pk-tnbtn'); const tn = box.querySelector('.sz-pk-tune');
+        tb.classList.toggle('on', tuneOn); tb.classList.toggle('tuned', isCustomized(cur)); box.classList.toggle('tuning', tuneOn);
+        tn.hidden = !tuneOn; if (!tuneOn) { tn.innerHTML = ''; tn.dataset.t = ''; return; }
+        const id = cur; tn.dataset.t = id;
+        tn.innerHTML = `<div class="sz-tn-head"><b>${esc(tplOf(id).name)} · 颜色 / 字体</b><button type="button" class="sz-tn-reset" data-tn="reset">恢复默认</button></div>${colorRowsHtml(id)}${fontRowsHtml(id)}`;
+        bindTplTune(tn, id, redrawCur, () => { renderPickTune(); redrawCur(); });
+        tn.querySelector('[data-tn="reset"]').addEventListener('click', () => { const s = S(); if (s.colors) delete s.colors[id]; if (s.tplFonts) delete s.tplFonts[id]; save(); renderPickTune(); redrawCur(); toast('已恢复默认', 'mini'); });
     };
     const centerOf = () => { const ss = slides(); const mid = car.scrollLeft + car.clientWidth / 2; let best = ss[0], bd = 1e9; for (const s of ss) { const d = Math.abs(s.offsetLeft + s.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = s; } } return best; };
     const goTo = (sl, smooth) => { if (!sl) return; car.scrollTo({ left: sl.offsetLeft - (car.clientWidth - sl.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' }); cur = sl.dataset.t; info(); };
@@ -4130,6 +4203,8 @@ async function pickTemplate(ex) {
 </div>
 <div class="sz-car-dots"></div>
 <div class="sz-pick-name"></div>
+<div class="sz-pk-tnbar"><button type="button" class="sz-tune-btn sz-pk-tnbtn" data-pk="tune">${ICON.palette}<span>调整颜色 / 字体</span></button></div>
+<div class="sz-tune sz-pk-tune" hidden></div>
 <div class="sz-gm-box"></div>
 <div class="sz-modal-foot"><button class="sz-btn" data-pk="cancel" type="button">取消</button><button class="sz-btn sz-btn-primary sz-pick-ok" data-pk="ok" type="button">${ICON.img}<span>生成图片</span></button></div>`, {
         mount: b => {
@@ -4147,6 +4222,7 @@ async function pickTemplate(ex) {
                 const keep = car.querySelector(`.sz-car-sl[data-t="${cur}"]:not([hidden])`) || slides()[0]; goTo(keep, false); return;
             }
             if (pk === 'gm') { S().genMode = x.dataset.gm; save(); info(); return; }
+            if (pk === 'tune') { tuneOn = !tuneOn; renderPickTune(); requestAnimationFrame(() => { goTo(car.querySelector(`.sz-car-sl[data-t="${cur}"]`), false); if (tuneOn) box.querySelector('.sz-pk-tune')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); return; }
             if (pk === 'cancel') done(null);
             if (pk === 'ok') { S().tpl = cur; save(); done(cur); }
         },
@@ -4433,13 +4509,13 @@ function renderSettings() {
     <p class="sz-hint">图片存在浏览器本地（IndexedDB），每条摘录最多保留 ${MAX_IMGS} 张，超出自动删最旧的；同一模板同样内容不重复保存。备份文件不含图片。</p>
   </section>
   <section class="sz-card">
-    <div class="sz-sec-title">备份</div>
+    <div class="sz-sec-title">备份与恢复</div>
     <div class="sz-btn-row">
       <button class="sz-btn" data-act="export">${ICON.down}导出备份</button>
       <button class="sz-btn" data-act="import">${ICON.up}导入备份</button>
     </div>
     <input type="file" class="sz-import-file" accept=".json,application/json" hidden>
-    <p class="sz-hint">备份是 JSON 文件，包含全部摘录、头像和评论。导入时同一条摘录会被覆盖，其余合并。</p>
+    <p class="sz-hint">导出一个 JSON 文件，包含全部摘录、收藏、评论、TA的回信、批注、头像截取，以及每个模板的颜色 / 字体 / 图片调整和其他设置（不含已生成的图片）。导入时可选合并或覆盖。</p>
     <button class="sz-btn sz-btn-danger sz-wide" data-act="wipe">${ICON.trash}清空书摘本</button>
   </section>
   <p class="sz-ver">书摘 v${VERSION}</p>
@@ -4453,23 +4529,122 @@ function renderSettings() {
     const f = p.querySelector('.sz-import-file');
     f.addEventListener('change', async () => { const file = f.files?.[0]; f.value = ''; if (file) await importBackup(file); });
 }
+/* 1.3.1：备份与恢复 —— 一个 JSON 带走全部数据（图片除外） */
+const BK_FORMAT = 2;
+const BK_SKIP = new Set(['lastSeenVersion']);               // 不随备份走的设置
+const BK_MAPS = ['colors', 'tplFonts', 'imgAdj', 'avCrop', 'custom']; // 合并时按键合并的设置
+function bkSettings() { const s = S(); const o = {}; for (const k of Object.keys(s)) if (!BK_SKIP.has(k) && typeof s[k] !== 'function') o[k] = s[k]; return JSON.parse(JSON.stringify(o)); }
+function bkTplCount(st) { const ids = new Set(); for (const k of ['colors', 'tplFonts', 'imgAdj']) for (const [id, v] of Object.entries(st?.[k] || {})) if (v && typeof v === 'object' && Object.keys(v).length) ids.add(id); if (st?.custom && Object.keys(st.custom).length) ids.add('custom'); return ids.size; }
+function bkCounts(list, st) {
+    return {
+        excerpts: list.length, folders: new Set(list.map(groupKey)).size, fav: list.filter(x => x.fav).length,
+        comments: list.reduce((a, x) => a + Object.values(x.comments || {}).filter(v => v && (Array.isArray(v) ? v.length : Object.keys(v).length)).length, 0),
+        replies: list.filter(x => x.reply?.text).length, notes: list.filter(x => String(x.note || '').trim()).length, tpls: bkTplCount(st),
+    };
+}
+function bkCountLines(c) {
+    return [`摘录 ${c.excerpts} 条`, `角色文件夹 ${c.folders} 个`, `收藏 ${c.fav} 条`, `评论 ${c.comments} 组`, `TA的回信 ${c.replies} 封`, `批注 ${c.notes} 条`, `模板自定义 ${c.tpls} 个`];
+}
 async function exportBackup() {
-    const all = await loadAll();
-    if (!all.length) { toast('书摘本是空的', 'mini'); return; }
-    const blob = new Blob([JSON.stringify({ app: 'shuzhai', version: VERSION, exportedAt: Date.now(), excerpts: all.map(x => ({ ...x, images: [] })) }, null, 1)], { type: 'application/json' });
+    const all = await loadAll(); const settings = bkSettings();
+    if (!all.length && !bkTplCount(settings)) { toast('书摘本是空的', 'mini'); return; }
+    const kv = {}; try { const bg = await KV.get('custBg'); if (typeof bg === 'string' && bg) kv.custBg = bg; } catch (e) { /* */ }
+    const counts = bkCounts(all, settings);
+    const data = { app: 'shuzhai', format: BK_FORMAT, version: VERSION, exportedAt: Date.now(), counts, excerpts: all.map(x => ({ ...x, images: [] })), settings, kv };
+    const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
     const name = `书摘备份_${fmt(Date.now(), 'dot').replace(/\./g, '')}_${all.length}条.json`;
-    downloadBlob(blob, name); toast(`已导出 ${all.length} 条：${name}`, 'mini');
+    downloadBlob(blob, name); toast(`已导出 ${all.length} 条摘录和全部设置：${name}`, 'mini');
+}
+function bkCleanEx(x) {
+    return { comments: {}, tags: [], fav: false, note: '', charAvatar: '', ...x, comments: x.comments && typeof x.comments === 'object' && !Array.isArray(x.comments) ? x.comments : {}, fav: !!x.fav, images: [], id: String(x.id || uid()), charName: x.charName || '角色', saidAt: Number(x.saidAt) || Number(x.savedAt) || Date.now(), savedAt: Number(x.savedAt) || Date.now() };
+}
+function bkCleanSettings(st) {
+    if (!st || typeof st !== 'object' || Array.isArray(st)) return null;
+    const o = JSON.parse(JSON.stringify(st)); BK_SKIP.forEach(k => delete o[k]);
+    for (const k of BK_MAPS) if (o[k] != null && (typeof o[k] !== 'object' || Array.isArray(o[k]))) delete o[k];
+    if (o.colors) for (const id of Object.keys(o.colors)) { const c = o.colors[id]; if (!c || typeof c !== 'object') { delete o.colors[id]; continue; } for (const k of Object.keys(c)) { const v = hex6(c[k]); if (v) c[k] = v; else delete c[k]; } }
+    if (o.tplFonts) for (const id of Object.keys(o.tplFonts)) { const f = o.tplFonts[id]; if (!f || typeof f !== 'object') { delete o.tplFonts[id]; continue; } const n = {}; if (f.f && TPL_FONTS[f.f]) n.f = f.f; if (+f.k && +f.k !== 1) n.k = clamp(+f.k, TF_K[0], TF_K[1]); if (Object.keys(n).length) o.tplFonts[id] = n; else delete o.tplFonts[id]; }
+    return o;
+}
+// 检查文件：返回 { excerpts, settings, kv, exportedAt, version }，不对就抛错
+function bkParse(j) {
+    if (Array.isArray(j)) j = { excerpts: j };
+    if (!j || typeof j !== 'object') throw new Error('不是书摘备份文件');
+    if (j.app && j.app !== 'shuzhai') throw new Error('这是别的插件的备份文件');
+    if (!Array.isArray(j.excerpts)) throw new Error('不是书摘备份文件（缺少摘录列表）');
+    const excerpts = j.excerpts.filter(x => x && typeof x === 'object' && typeof x.text === 'string' && x.text.trim()).map(bkCleanEx);
+    if (j.excerpts.length && !excerpts.length) throw new Error('备份里没有有效的摘录');
+    const seen = new Set(); const uniq = excerpts.filter(x => !seen.has(x.id) && seen.add(x.id));
+    const settings = bkCleanSettings(j.settings);
+    const kv = j.kv && typeof j.kv === 'object' ? { custBg: typeof j.kv.custBg === 'string' && j.kv.custBg.startsWith('data:image/') ? j.kv.custBg : '' } : null;
+    if (!uniq.length && !settings) throw new Error('备份文件是空的');
+    return { excerpts: uniq, settings, kv, exportedAt: Number(j.exportedAt) || 0, version: String(j.version || '') };
+}
+function bkNewer(a, b) { if (!a?.text) return b || a; if (!b?.text) return a; return (Number(b.at) || 0) >= (Number(a.at) || 0) ? b : a; }
+async function bkApply(bk, mode) {
+    await loadAll();
+    const cur = new Map((CACHE || []).map(x => [x.id, x]));
+    let added = 0, updated = 0, removed = 0;
+    const s = S();
+    if (mode === 'over') {
+        const keep = new Set(bk.excerpts.map(x => x.id));
+        const drop = (CACHE || []).filter(x => !keep.has(x.id));
+        if (drop.length) { await DB.del(drop.map(x => x.id)); const imgs = drop.flatMap(x => (x.images || []).map(m => m.id)); if (imgs.length) await IMG.del(imgs).catch(() => 0); removed = drop.length; }
+        const out = bk.excerpts.map(x => { const old = cur.get(x.id); if (old) updated++; else added++; return { ...x, images: old?.images || [] }; });
+        await DB.putMany(out);
+        if (bk.settings) { for (const k of Object.keys(s)) if (!BK_SKIP.has(k)) delete s[k]; Object.assign(s, bk.settings); }
+        if (bk.kv) { CUST_BG = bk.kv.custBg || ''; await KV.set('custBg', CUST_BG || null).catch(() => 0); }
+    } else {
+        const out = bk.excerpts.map(x => {
+            const old = cur.get(x.id); if (!old) { added++; return x; }
+            updated++;
+            return { ...old, ...x, comments: { ...(old.comments || {}), ...(x.comments || {}) }, fav: !!(old.fav || x.fav), note: String(x.note || '').trim() ? x.note : (old.note || ''), reply: bkNewer(old.reply, x.reply), images: old.images || [] };
+        });
+        await DB.putMany(out);
+        if (bk.settings) for (const k of BK_MAPS) if (bk.settings[k]) { const base = s[k] && typeof s[k] === 'object' ? s[k] : {}; s[k] = { ...base, ...bk.settings[k] }; }
+        if (bk.kv?.custBg && !CUST_BG) { CUST_BG = bk.kv.custBg; await KV.set('custBg', CUST_BG).catch(() => 0); }
+    }
+    S(); save(); applyTheme();
+    await loadAll();
+    return { added, updated, removed };
 }
 async function importBackup(file) {
+    let bk;
     try {
-        const j = JSON.parse(await file.text());
-        const arr = Array.isArray(j) ? j : j.excerpts;
-        if (!Array.isArray(arr)) throw new Error('不是书摘备份文件');
-        const had = new Map((CACHE || []).map(x => [x.id, x.images || []]));
-        const ok = arr.filter(x => x && typeof x.text === 'string' && x.text.trim()).map(x => ({ comments: {}, tags: [], fav: false, note: '', charAvatar: '', ...x, images: had.get(x.id) || [], id: x.id || uid(), charName: x.charName || '角色', saidAt: Number(x.saidAt) || Number(x.savedAt) || Date.now(), savedAt: Number(x.savedAt) || Date.now() }));
-        await DB.putMany(ok); await loadAll(); renderList(); renderSettings();
-        toast(`已导入 ${ok.length} 条摘录`, 'success');
-    } catch (e) { toast('导入失败：' + errText(e), 'error'); }
+        if (file.size > 200 * 1048576) throw new Error('文件太大');
+        let j; try { j = JSON.parse(await file.text()); } catch (e) { throw new Error('文件不是有效的 JSON'); }
+        bk = bkParse(j);
+    } catch (e) { toast('导入失败：' + errText(e), 'error'); return; }
+    const c = bkCounts(bk.excerpts, bk.settings);
+    let mode = 'merge';
+    const go = await pickModal(`
+<div class="sz-modal-head"><b>导入备份</b></div>
+<div class="sz-bk-info"><b>${esc(file.name || '备份文件')}</b><small>${bk.exportedAt ? `导出于 ${esc(fmt(bk.exportedAt, 'dot'))}` : '旧版备份'}${bk.version ? ` · v${esc(bk.version)}` : ''}</small><p>${bkCountLines(c).map(esc).join(' · ')}${bk.settings ? '' : ' · 不含设置'}</p></div>
+<div class="sz-gm sz-bk-mode">
+  <button type="button" data-pk="mode" data-m="merge" class="on"><i></i><span><b>合并</b><small>保留现在的摘录，补进备份里的；同一条摘录的评论、回信合在一起，模板颜色 / 字体按备份更新</small></span></button>
+  <button type="button" data-pk="mode" data-m="over"><i></i><span><b>覆盖</b><small>清掉现在的 ${CACHE?.length || 0} 条摘录${bk.settings ? '和全部设置' : ''}，完全换成备份里的内容</small></span></button>
+</div>
+<div class="sz-modal-foot"><button class="sz-btn" data-pk="cancel" type="button">取消</button><button class="sz-btn sz-btn-primary" data-pk="ok" type="button">${ICON.up}<span>导入</span></button></div>`, {
+        click: (x, done) => {
+            if (x.dataset.pk === 'mode') { mode = x.dataset.m; x.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === x)); }
+            if (x.dataset.pk === 'cancel') done(false);
+            if (x.dataset.pk === 'ok') done(true);
+        },
+    });
+    if (!go) return;
+    if (mode === 'over' && !await askConfirm(`覆盖会删除现在的 ${CACHE?.length || 0} 条摘录${bk.settings ? '和全部设置（含模板颜色 / 字体）' : ''}，换成备份里的 ${c.excerpts} 条。确定覆盖？`, '覆盖')) return;
+    let r;
+    try { r = await bkApply(bk, mode); } catch (e) { toast('导入失败：' + errText(e), 'error'); return; }
+    renderList(); renderSettings(); renderPanel();
+    const now = bkCounts(CACHE || [], bkSettings());
+    await pickModal(`
+<div class="sz-modal-head"><b>导入完成</b></div>
+<div class="sz-bk-res">
+  <p>${mode === 'over' ? '已覆盖' : '已合并'}：新增 ${r.added} 条，更新 ${r.updated} 条${r.removed ? `，删除 ${r.removed} 条` : ''}</p>
+  <div class="sz-bk-grid">${bkCountLines(now).map(t => { const m = t.match(/^(.*?) (\d+) (.*)$/); return `<span><b>${m ? m[2] : ''}</b><small>${esc(m ? m[1] + '（' + m[3] + '）' : t)}</small></span>`; }).join('')}</div>
+  <p class="sz-hint">上面是导入后书摘本里的总数。语录本按摘录自动生成；导出过的图片不在备份里。</p>
+</div>
+<div class="sz-modal-foot"><button class="sz-btn sz-btn-primary sz-wide" data-pk="ok" type="button">好</button></div>`, { click: (x, done) => { if (x.dataset.pk === 'ok') done(true); } });
 }
 
 /* ---------------- 设置抽屉面板 + 魔杖菜单 ---------------- */
