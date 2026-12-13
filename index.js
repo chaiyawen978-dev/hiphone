@@ -2,11 +2,12 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.2.13';
+const VERSION = '1.2.14';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 const CHANGELOG = [
+    '1.2.14：删除「划线」功能，选中文字只显示「摘录」；之前画的划线也一并清除',
     '1.2.13：选中文字可「划线」，颜色可选可自定义；点划线可直接生成评论 / 摘录 / 换色 / 删除。文件夹里新增「语录本」：按时间排成可翻页的本子，可导出长图',
     '1.2.12：书架封面改用高清原图（之前用的是 160px 小头像，所以糊）',
     '1.2.11：豆包模板改成「豆包回复角色」：角色的话作为发给豆包的消息，豆包在下面回复点评，附猜你想问（旧的豆包评论需重新生成）',
@@ -411,7 +412,7 @@ function selInfo() {
 }
 function ensureSelBtn() {
     if (selBtn) return selBtn;
-    selBtn = el(`<div id="sz-selbtn" role="toolbar"><button type="button" data-k="mark">划线</button><i></i><button type="button" data-k="cap">摘录</button></div>`);
+    selBtn = el(`<div id="sz-selbtn" role="toolbar"><button type="button" data-k="cap">摘录</button></div>`);
     document.body.appendChild(selBtn);
     let snap = null, snapAt = 0;
     // pointerdown 时先记住选区（安卓点按钮可能会清掉选区），click 时再打开，避免“幽灵点击”点到弹窗遮罩
@@ -424,8 +425,7 @@ function ensureSelBtn() {
         const r = selBtn.getBoundingClientRect();
         hideSelBtn();
         if (!info) return;
-        if (k === 'mark') markColorPop(r, c => addMark(info.mesEl, info.text, c));
-        else openCapture(info.mesEl, info.text);
+        openCapture(info.mesEl, info.text);
     });
     return selBtn;
 }
@@ -532,6 +532,10 @@ function wrapText(root, text, attrs) {
     return true;
 }
 function applyMarks() {
+    // 划线功能已删除：清掉旧数据和页面上残留的划线
+    try { localStorage.removeItem('sz-marks'); } catch (e) { /* ignore */ }
+    document.querySelectorAll('#chat .sz-mark').forEach(m => m.replaceWith(...m.childNodes));
+    return;
     const list = mkList();
     document.querySelectorAll('#chat .sz-mark').forEach(m => { const x = list.find(y => y.id === m.dataset.mk); if (!x) m.replaceWith(...m.childNodes); else m.style.setProperty('--mk', x.color); });
     for (const x of list) {
@@ -589,6 +593,7 @@ async function markGen(mesEl, mk) {
     } catch (err) { toast('生成失败：' + (err.message || err), 'error'); }
 }
 function bindMarks() {
+    return; // 划线功能已删除
     document.addEventListener('click', e => {
         const mk = e.target.closest?.('#chat .sz-mark'); if (!mk) return;
         if (Date.now() - lpFired < 800) return;
