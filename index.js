@@ -2,12 +2,16 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.3.9';
+const VERSION = '1.4.0';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.4.0', d: '2026-12-14', items: [
+        '修复长按选中后不出书摘按钮',
+        '状态栏、小剧场里的文字也能选中摘录',
+    ] },
     { v: '1.3.9', d: '2026-12-14', items: [
         '选几段就只截那几段，不会再把整条消息和代码一起截进去',
         '截图保留分段',
@@ -572,9 +576,22 @@ function szSkipEl(n) {
     if (/^(DIV|SECTION|ASIDE|FIELDSET)$/.test(n.tagName) && /border|background|box-shadow/i.test(n.getAttribute('style') || '') && looksStatus(n.textContent)) return true;
     return false;
 }
-function liveRangeText(host, range) {
+// 1.4.0：用户自己选中的文字 —— 选了什么就摘什么（状态栏、小剧场、自定义 HTML 面板、展开的折叠块都算），
+// 只去掉看不见的东西：代码块、样式脚本、隐藏元素、思考过程、没展开的折叠内容、不可选中的控件
+const SZ_SEL_SKIP = 'pre,script,style,template,noscript,iframe,svg,canvas,img,video,audio,object,embed,button,input,textarea,select,.hljs,.code-copy,.mes_reasoning,.mes_reasoning_details,.sz-root';
+function szSelSkipEl(n) {
+    if (n.matches(SZ_SEL_SKIP)) return true;
+    if (/^(think|thinking|reasoning|reflection)$/i.test(n.localName)) return true;
+    if (n.hidden) return true;
+    let cs = null; try { cs = getComputedStyle(n); } catch (e) { /* */ }
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse')) return true;
+    return false;
+}
+function liveRangeText(host, range, explicit) {
     let out = '';
-    const pre = /pre/.test(getComputedStyle(host).whiteSpace || '');
+    const skip = explicit ? szSelSkipEl : szSkipEl;
+    const wsPre = new Map();
+    const isPre = el => { if (!el) return false; if (!wsPre.has(el)) { let w = ''; try { w = getComputedStyle(el).whiteSpace || ''; } catch (e) { /* */ } wsPre.set(el, /pre/.test(w)); } return wsPre.get(el); };
     const rec = n => {
         try { if (!range.intersectsNode(n)) return; } catch (e) { return; }
         if (n.nodeType === 3) {
@@ -582,21 +599,27 @@ function liveRangeText(host, range) {
             if (n === range.startContainer) a = range.startOffset;
             if (n === range.endContainer) z = range.endOffset;
             s = s.slice(a, z);
-            out += pre ? s : s.replace(/[\n\r\t ]+/g, ' ');
+            out += isPre(n.parentElement) ? s : s.replace(/[\n\r\t ]+/g, ' ');
             return;
         }
         if (n.nodeType !== 1) return;
         if (n.tagName === 'BR') { out += '\n'; return; }
-        if (szSkipEl(n)) return;
-        const blk = SZ_BLOCK.test(n.tagName) || /^(block|list-item|flex|grid|table)/.test((() => { try { return getComputedStyle(n).display; } catch (e) { return ''; } })());
+        if (skip(n)) return;
+        const blk = SZ_BLOCK.test(n.tagName) || n.tagName === 'SUMMARY' || n.tagName === 'DETAILS' || /^(block|list-item|flex|grid|table)/.test((() => { try { return getComputedStyle(n).display; } catch (e) { return ''; } })());
         if (blk) out += '\n';
-        for (const c of n.childNodes) rec(c);
+        // 没展开的折叠块：只算看得见的标题
+        const kids = explicit && n.tagName === 'DETAILS' && !n.open ? [...n.children].filter(c => c.tagName === 'SUMMARY') : n.childNodes;
+        for (const c of kids) rec(c);
         if (blk) out += '\n';
+        else if (explicit && /^(TD|TH)$/.test(n.tagName)) out += ' ';
     };
     for (const c of host.childNodes) rec(c);
     return out;
 }
 function rangeText(range, host) { return cleanCaptured(liveRangeText(host, range)); }
+// 选中文字只整理空白和分段，不再按「像状态栏」删行
+function normSel(t) { return String(t || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').split('\n').map(x => x.replace(/[ \t]+/g, ' ').trim()).filter(Boolean).join('\n'); }
+function selRangeText(range, host) { return normSel(liveRangeText(host, range, true)); }
 function selInfo() {
     const sel = window.getSelection(); if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
@@ -614,7 +637,7 @@ function selInfo() {
     for (const h of hosts) {
         const m = h.closest(MES_SEL); if (!m || m.querySelector('.mes_edit_buttons:not([style*="none"]) textarea')) continue;
         try { if (!range.intersectsNode(h)) continue; } catch (e) { continue; }
-        const t = rangeText(range, h); if (t) parts.push({ m, t, n: t.replace(/\s+/g, '').length });
+        const t = selRangeText(range, h); if (t) parts.push({ m, t, n: t.replace(/\s+/g, '').length });
     }
     if (!parts.length) return null;
     const best = parts.reduce((a, b) => (b.n > a.n ? b : a));
@@ -906,7 +929,7 @@ async function quoteBookPng(name, list, cover) {
 /* ---------------- 采集弹窗 ---------------- */
 async function openCapture(mesEl, presetText) {
     const info = mesInfo(mesEl);
-    const text = presetText ? cleanCaptured(presetText) : mesWholeText(mesEl);
+    const text = presetText ? normSel(presetText) : mesWholeText(mesEl);
     if (!text) { toast('这条消息没有文字', 'warning'); return; }
     try { window.getSelection()?.removeAllRanges(); } catch (e) { /* */ }
     const avP = toDataUrl(info.avatarSrc);
