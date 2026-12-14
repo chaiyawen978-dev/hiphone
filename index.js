@@ -872,16 +872,41 @@ function szRangeExtract(range) {
     flush();
     return { text: normSel(szFilterLines(lines)), mes: [...mes] };
 }
+/* 1.4.4：安卓上选区起点常被系统扯到聊天最顶上（「Show more messages」、第 1 条消息），
+   但屏幕上高亮的只有当前那几段。只保留真正看得见的消息：
+   - 起点 / 终点不在任何消息里 → 收到最近的消息正文
+   - 选区跨了多条消息时，屏幕外的消息（不在视口里）一律裁掉 */
+function szClipRange(range) {
+    const chat = document.getElementById('chat'); if (!chat) return range;
+    const all = [...chat.children].filter(m => m.matches?.('.mes, [mesid]'));
+    const hit = all.filter(m => { try { return range.intersectsNode(m) && (m.textContent || '').trim(); } catch (e) { return false; } });
+    if (!hit.length) return range;
+    const vh = window.visualViewport?.height || window.innerHeight;
+    const vis = m => { const r = m.getBoundingClientRect(); return r.bottom > 0 && r.top < vh && r.height > 0; };
+    const sm = szTopMes(range.startContainer), em = szTopMes(range.endContainer);
+    let keep = hit;
+    if (hit.length > 1) { const v = hit.filter(vis); if (v.length) keep = v; }
+    if (keep.length > 1 && em && keep.includes(em) && sm !== em && !(sm && vis(sm))) keep = keep.slice(keep.indexOf(em));
+    const first = keep[0], last = keep[keep.length - 1];
+    const body = m => m.querySelector('.mes_text') || m;
+    const r = range.cloneRange();
+    try {
+        if (sm !== first || !sm) { const b = body(first); r.setStart(b, 0); }
+        if (em !== last || !em) { const b = body(last); r.setEnd(b, b.childNodes.length); }
+    } catch (e) { return range; }
+    return r.collapsed ? null : r;
+}
 function selInfoDoc(sel, frame) {
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const raw = normSel(sel.toString()); if (!raw) return null;
-    const range = sel.getRangeAt(0);
+    let range = sel.getRangeAt(0);
     const node = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
     if (!node) return null;
     if (node.closest('textarea, input, [contenteditable="true"], .mes_edit, .sz-root')) return null;
     // 选区整个落在真正的代码块 / 思考过程里 → 不出按钮
     if (node.closest(SZ_CODE_SEL)) return null;
     let mesEls, text;
+    if (!frame) { const cr = szClipRange(range); if (!cr) return null; range = cr; }
     const ex = szRangeExtract(range);
     if (frame) {
         // 美化 iframe 里的选区：属于 iframe 所在的那条消息
@@ -896,7 +921,7 @@ function selInfoDoc(sel, frame) {
             // 遍历取不到字：只用浏览器给的选中文字，绝不退回整条消息
             const a = szTopMes(range.startContainer), z = szTopMes(range.endContainer);
             mesEls = [...new Set([a, z].filter(Boolean))].filter(m => !szMesEditing(m));
-            text = raw;
+            text = normSel(range.toString());
         }
         if (!mesEls.length) return null;
     }
