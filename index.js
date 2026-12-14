@@ -2,12 +2,17 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.4.2';
+const VERSION = '1.4.3';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.4.3', d: '2026-12-14', items: [
+        '修复从消息顶部选到正文时把日志头/信息卡（标题、记录者、日期、地点、天气、日夜切换按钮）一起摘进去',
+        '摘录时对照消息原文，只留正文里有的段落；原文对不上时按样式识别信息卡、按钮和纯符号行并去掉',
+        '只在信息卡里选字仍可摘',
+    ] },
     { v: '1.4.2', d: '2026-12-14', items: [
         '修复只选了几段却把整条消息、上一条用户消息和状态栏一起摘进去',
         '摘录内容只取选中的文字；选区跨到状态栏/小剧场时去掉面板部分，只在面板里选字仍可摘',
@@ -672,39 +677,200 @@ function szTxtHidden(t) {
     const p = t.parentElement; if (!p) return false;
     try { const v = p.ownerDocument.defaultView.getComputedStyle(p).visibility; return v === 'hidden' || v === 'collapse'; } catch (e) { return false; }
 }
+/* 1.4.3：原文对照 + 面板启发式
+   - 原文对照：取 chat[mesid].mes，套用显示用正则后去掉代码块、注释、思考、XML/中文标签块（状态栏、日志头等），得到「正文集合」；
+     选区里的行能在正文集合里找到的才留（同一条消息至少有一行对上才启用，否则当作对照不可用）
+   - 对照不可用时按 DOM 判：按钮/开关、只有符号的元素、短行为主的信息卡（标签/值网格）以及紧挨着它的标题 → 选区同时有正文时丢掉
+   - 首尾只有符号 / emoji 的行去掉；过滤后什么都不剩（只选了面板）→ 照原样摘 */
+function szNorm(s) { return String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}\p{M}\p{C}]/gu, ''); }
+const SZ_FMT_TAGS = /^(p|span|b|i|em|strong|u|s|strike|font|q|a|small|big|sub|sup|mark|del|ins|center|blockquote|ruby|rt|rp|h[1-6]|abbr|cite|dfn|kbd|bdi|bdo|ul|ol|li)$/;
+const SZ_FMT_BLOCK = /^(p|center|blockquote|h[1-6]|ul|ol|li)$/;
+const SZ_PROSE_TAGS = /^(content|contents|正文|正文内容|内容|maintext|main_text|main|text|story|narrative|narration|reply|response|output|body|article|prose|novel|故事|叙述|叙事|剧情|回复|小说|chapter|章节)$/;
+function szProseLike(s) {
+    let tot = 0, long = 0;
+    for (const l of String(s).split('\n')) { const n = szNorm(l).length; if (!n) continue; tot += n; if (n >= 20 && !looksStatus(l.trim())) long += n; }
+    return tot >= 20 && long / tot >= 0.6;
+}
+function szRegexed(raw, isUser) {
+    let arr = [];
+    try { const c = ctx(); arr = arr.concat(c.extensionSettings?.regex || []); const ch = c.characters?.[c.characterId]; arr = arr.concat(ch?.data?.extensions?.regex_scripts || []); } catch (e) { /* */ }
+    for (const sc of arr) {
+        try {
+            if (!sc || sc.disabled || sc.promptOnly || !sc.findRegex || !(sc.placement || []).includes(isUser ? 1 : 2)) continue;
+            const mm = String(sc.findRegex).match(/^\/([\s\S]+)\/([dgimsuvy]*)$/);
+            const re = mm ? new RegExp(mm[1], mm[2]) : new RegExp(String(sc.findRegex).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
+            raw = raw.replace(re, String(sc.replaceString ?? '').replace(/\{\{match\}\}/gi, '$&'));
+        } catch (e) { /* 坏正则跳过 */ }
+    }
+    return raw;
+}
+function szProseOf(raw, isUser) {
+    let t = String(raw || '').replace(/\r\n?/g, '\n');
+    t = szRegexed(t, isUser);
+    t = t.replace(/```[\s\S]*?(```|$)/g, '\n').replace(/<!--[\s\S]*?(-->|$)/g, '\n')
+        .replace(/<(style|script|template|pre|code|textarea|think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '\n')
+        .replace(/^[\s\S]*?<\/(think|thinking|reasoning)>/i, '');
+    const re = /<(\/?)([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff.:\-]*)((?:\s[^<>]*?)?)(\/?)>/g;
+    const root = { tag: '', kids: [], closed: true }, st = [root]; let last = 0, m;
+    while ((m = re.exec(t))) {
+        const top = st[st.length - 1];
+        if (m.index > last) top.kids.push(t.slice(last, m.index));
+        last = re.lastIndex;
+        const name = m[2].toLowerCase();
+        if (/^(br|hr|wbr)$/.test(name)) { top.kids.push('\n'); continue; }
+        if (m[1]) { let i = st.length - 1; while (i > 0 && st[i].tag !== name) i--; if (i > 0) { st[i].closed = true; st.length = i; } continue; }
+        if (m[4] || /^(img|input|meta|link|source|col|area|embed)$/.test(name)) continue;
+        const nd = { tag: name, attrs: m[3] || '', kids: [], closed: false }; top.kids.push(nd); st.push(nd);
+    }
+    if (last < t.length) st[st.length - 1].kids.push(t.slice(last));
+    const rend = n => n.kids.map(k => typeof k === 'string' ? k : node(k)).join('');
+    const node = k => {
+        if (!k.closed) return rend(k); // 没闭合的标签：当普通文字
+        if (/^(button|select|svg|iframe|canvas|table|details|summary|label|input)$/.test(k.tag)) return '\n';
+        if (SZ_JUNK_TAGS.test(k.tag) || /status|state[-_]?bar|^var/.test(k.tag) || /^(think|thinking|reasoning|reflection|analysis)$/.test(k.tag)) return '\n';
+        if (/display\s*:\s*none/i.test(k.attrs) || /(^|\s)hidden(\s|=|$)/i.test(k.attrs)) return '\n';
+        const inner = rend(k);
+        if (SZ_FMT_TAGS.test(k.tag)) return SZ_FMT_BLOCK.test(k.tag) ? '\n' + inner + '\n' : inner;
+        if (SZ_PROSE_TAGS.test(k.tag) || szProseLike(inner)) return '\n' + inner + '\n';
+        return '\n'; // 其余标签块（状态栏、日志头、信息卡……）不算正文
+    };
+    return rend(root).replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+const szProseCache = new Map();
+function szMesProse(m) {
+    try {
+        const id = Number(m.getAttribute('mesid')); if (!Number.isInteger(id)) return null;
+        const msg = ctx().chat?.[id]; if (!msg || typeof msg.mes !== 'string' || !msg.mes.trim()) return null;
+        const key = id + '\u0001' + msg.mes; if (szProseCache.has(key)) return szProseCache.get(key);
+        const p = szProseOf(msg.mes, !!msg.is_user);
+        const lines = p.split('\n').map(x => x.trim()).filter(Boolean);
+        const ns = lines.map(szNorm).filter(Boolean);
+        const ps = { lines: new Set(ns), nl: ns.join('\n'), flat: ns.join(''), text: lines.join('\n'), bi: null };
+        if (szProseCache.size > 50) szProseCache.clear();
+        szProseCache.set(key, ps); return ps;
+    } catch (e) { return null; }
+}
+function szInProse(ps, line, clip) {
+    const n = szNorm(line);
+    if (!n) return ps.text.includes(line.trim()); // 「……」「——」这种整行符号：原文里有就算
+    if (ps.lines.has(n)) return true;
+    if ((clip && ps.nl.includes(n)) || (n.length >= 16 && ps.flat.includes(n))) return true;
+    if (n.length >= 20) { // 显示正则改了几个字：二元组重合 ≥ 80%
+        if (!ps.bi) { ps.bi = new Set(); for (let i = 0; i < ps.flat.length - 1; i++) ps.bi.add(ps.flat.slice(i, i + 2)); }
+        let h = 0; for (let i = 0; i < n.length - 1; i++) if (ps.bi.has(n.slice(i, i + 2))) h++;
+        if (h / (n.length - 1) >= 0.8) return true;
+    }
+    return false;
+}
+// 元素自己的文字按块拆行（只用于判断信息卡）
+const szLinesMemo = new WeakMap();
+function szElLines(n, disp) {
+    if (szLinesMemo.has(n)) return szLinesMemo.get(n);
+    let s = '';
+    const w = x => {
+        if (x.nodeType === 3) { if (!szTxtHidden(x)) s += x.data.replace(/\s+/g, ' '); return; }
+        if (x.nodeType !== 1) return;
+        if (x.tagName === 'BR') { s += '\n'; return; }
+        if (szHardSkip(x)) return;
+        const blk = SZ_BLOCK.test(x.tagName) || /^(block|list-item|flex|grid|table)/.test(disp(x));
+        if (blk) s += '\n'; for (const c of x.childNodes) w(c); if (blk) s += '\n';
+    };
+    for (const c of n.childNodes) w(c);
+    const r = s.split('\n').map(x => x.trim()).filter(Boolean);
+    szLinesMemo.set(n, r); return r;
+}
+const SZ_TOGGLE_SEL = '[role=button],[role=switch],[role=checkbox],[role=tab],label,[onclick],[class*=toggle],[class*=switch],[class*=btn],[class*=button],[class*=theme-mode],[class*=daynight],[class*=day-night]';
+function szMetaEl(n, disp) {
+    const tc = n.textContent || '';
+    if (!tc.trim()) return false;
+    const nt = szNorm(tc);
+    if (!nt) return true; // 只有符号 / emoji（☀ ☾ ✦）
+    if (nt.length <= 8 && n.matches(SZ_TOGGLE_SEL)) return true;
+    if (tc.length > 1500) return false;
+    if (!(SZ_BLOCK.test(n.tagName) || /^(block|flex|grid|table|inline-block|inline-flex|inline-grid)/.test(disp(n)))) return false;
+    const ls = szElLines(n, disp); if (ls.length < 4) return false;
+    const short = ls.filter(l => szNorm(l).length <= 12).length, sent = ls.filter(l => /[。！？!?…]|[「」“”『』]/.test(l)).length;
+    if (short / ls.length < 0.6 || sent / ls.length > 0.2) return false;
+    const host = n.closest('.mes_text'); if (host && host !== n) { const all = (host.textContent || '').replace(/\s+/g, '').length; if (all && tc.replace(/\s+/g, '').length / all > 0.6) return false; }
+    return true;
+}
+function szTitleish(n) {
+    const t = (n.textContent || '').trim(); const nt = szNorm(t);
+    return !!nt && nt.length <= 30 && !/\n/.test(t) && !/[。！？!?…]|[「」“”『』]/.test(t);
+}
+// 行 → 最终文字
+function szFilterLines(lines) {
+    const join = a => a.map(l => l.t).join('\n');
+    if (!lines.length) return '';
+    const sym = l => !szNorm(l.t);
+    let a = 0, z = lines.length; while (a < z && sym(lines[a])) a++; while (z > a && sym(lines[z - 1])) z--;
+    if (a >= z) return join(lines);
+    const L = lines.slice(a, z);
+    const by = new Map(); for (const l of L) if (l.mes) { if (!by.has(l.mes)) by.set(l.mes, []); by.get(l.mes).push(l); }
+    for (const [m, ls] of by) {
+        const ps = szMesProse(m); if (!ps) continue;
+        let any = false; for (const l of ls) { l.raw = szInProse(ps, l.t, l.clip); if (l.raw && szNorm(l.t)) any = true; }
+        if (!any) for (const l of ls) delete l.raw; // 原文对不上（美化整个改写了 DOM）→ 用 DOM 判断
+    }
+    const keep = L.filter(l => l.raw === true || (l.raw === undefined && !l.pan));
+    return keep.some(l => szNorm(l.t)) ? join(keep) : join(L);
+}
 // 只取选区里的字；返回 { text, mes: 有字的消息 }
 function szRangeExtract(range) {
-    let out = ''; const mes = new Set();
+    const segs = []; const mes = new Set();
     const cac = range.commonAncestorContainer;
     const root = cac.nodeType === 1 ? cac : cac.parentElement; if (!root) return { text: '', mes: [] };
     const win = root.ownerDocument.defaultView;
-    const disp = el => { try { return win.getComputedStyle(el).display || ''; } catch (e) { return ''; } };
+    const dmemo = new WeakMap();
+    const disp = el => { if (dmemo.has(el)) return dmemo.get(el); let d = ''; try { d = win.getComputedStyle(el).display || ''; } catch (e) { /* */ } dmemo.set(el, d); return d; };
     const isPre = el => { try { return /pre/.test(win.getComputedStyle(el).whiteSpace || ''); } catch (e) { return false; } };
-    const txt = n => {
+    const txt = (n, pan) => {
         let s = n.data, a = 0, z = s.length;
         if (n === range.startContainer) a = range.startOffset;
         if (n === range.endContainer) z = range.endOffset;
+        const clip = a > 0 || z < s.length;
         s = s.slice(a, z); if (!s || szTxtHidden(n)) return;
-        if (s.trim()) { const m = szTopMes(n); if (m) mes.add(m); }
-        out += n.parentElement && isPre(n.parentElement) ? s : s.replace(/[\n\r\t ]+/g, ' ');
+        const m = s.trim() ? szTopMes(n) : null; if (m) mes.add(m);
+        segs.push({ s: n.parentElement && isPre(n.parentElement) ? s : s.replace(/[\n\r\t ]+/g, ' '), mes: m, pan, clip });
     };
-    const rec = n => {
+    const rec = (n, pan) => {
         try { if (!range.intersectsNode(n)) return; } catch (e) { return; }
-        if (n.nodeType === 3) return txt(n);
+        if (n.nodeType === 3) return txt(n, pan);
         if (n.nodeType !== 1) return;
-        if (n.tagName === 'BR') { out += '\n'; return; }
+        if (n.tagName === 'BR') { segs.push({ s: '\n' }); return; }
         if (szHardSkip(n) || szPanelEl(n)) return; // 公共祖先以下的面板 = 选区跨出了面板 → 丢
         const m = n.parentElement && n.parentElement.id === 'chat' ? n : null;
         if (m && szMesEditing(m)) return;
         const blk = SZ_BLOCK.test(n.tagName) || /^(block|list-item|flex|grid|table)/.test(disp(n));
-        if (blk) out += '\n';
-        for (const c of n.childNodes) rec(c);
-        if (blk) out += '\n';
-        else if (/^(TD|TH)$/.test(n.tagName)) out += ' ';
+        if (blk) segs.push({ s: '\n' });
+        kids(n, pan);
+        if (blk) segs.push({ s: '\n' });
+        else if (/^(TD|TH)$/.test(n.tagName)) segs.push({ s: ' ' });
     };
-    if (cac.nodeType === 3) txt(cac);
-    else for (const c of root.childNodes) rec(c);
-    return { text: normSel(out), mes: [...mes] };
+    // 子元素：信息卡 / 开关 / 纯符号 → 标记为面板；紧挨着信息卡的短标题也算
+    const kids = (n, pan) => {
+        const cs = [...n.childNodes];
+        if (pan) { for (const c of cs) rec(c, true); return; }
+        const els = cs.filter(c => c.nodeType === 1 && (c.textContent || '').trim());
+        const meta = new Map(els.map(c => [c, !szHardSkip(c) && szMetaEl(c, disp)]));
+        els.forEach((c, i) => { if (!meta.get(c) && szTitleish(c) && (meta.get(els[i + 1]) || meta.get(els[i - 1]))) meta.set(c, 'title'); });
+        for (const c of cs) rec(c, !!meta.get(c));
+    };
+    if (cac.nodeType === 3) txt(cac, false);
+    else kids(root, false);
+    // 拆行
+    const lines = []; let cur = null;
+    const flush = () => { if (cur) { cur.t = cur.t.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim(); if (cur.t && cur.has) lines.push(cur); } cur = null; };
+    for (const g of segs) {
+        g.s.replace(/\r\n?/g, '\n').split('\n').forEach((p, i) => {
+            if (i > 0) flush(); if (!p) return;
+            if (!cur) cur = { t: '', mes: null, pan: true, clip: false, has: false };
+            cur.t += p;
+            if (p.trim()) { if (!cur.mes && g.mes) cur.mes = g.mes; cur.pan = cur.pan && !!g.pan; cur.clip = cur.clip || !!g.clip; cur.has = true; }
+        });
+    }
+    flush();
+    return { text: normSel(szFilterLines(lines)), mes: [...mes] };
 }
 function selInfoDoc(sel, frame) {
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
