@@ -2,12 +2,17 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.4.3';
+const VERSION = '1.4.5';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.4.5', d: '2026-12-14', items: [
+        '修复安卓长按拖选七八段以上时，选区起点跳到消息开头，把顶部的美化头卡（头像图片、@名字、编号、日期、天气、月相、标题、引言、地点、场景行）和前面的正文一起摘进去',
+        '开启「摘录」按钮时，消息里的美化卡片、状态栏、代码块、折叠块、表格、图片设为不可选中，系统选区不会再吸到这些块上',
+        '摘录时再兜底一次：选区起点落在头卡里或被扯到消息开头，从头卡后的第一段正文算起；只擦到边的其他消息不算',
+    ] },
     { v: '1.4.3', d: '2026-12-14', items: [
         '修复从消息顶部选到正文时把日志头/信息卡（标题、记录者、日期、地点、天气、日夜切换按钮）一起摘进去',
         '摘录时对照消息原文，只留正文里有的段落；原文对不上时按样式识别信息卡、按钮和纯符号行并去掉',
@@ -839,6 +844,8 @@ function szRangeExtract(range) {
         if (n.nodeType !== 1) return;
         if (n.tagName === 'BR') { segs.push({ s: '\n' }); return; }
         if (szHardSkip(n) || szPanelEl(n)) return; // 公共祖先以下的面板 = 选区跨出了面板 → 丢
+        if (n.classList.contains('sz-deco')) return; // 1.4.5：美化头卡等非正文块
+        { const h = n.parentElement?.closest?.('.mes_text'); if (h && (n.parentElement === h || szDecoWrapper(n.parentElement, h)) && szDecoEl(n, h)) return; }
         const m = n.parentElement && n.parentElement.id === 'chat' ? n : null;
         if (m && szMesEditing(m)) return;
         const blk = SZ_BLOCK.test(n.tagName) || /^(block|list-item|flex|grid|table)/.test(disp(n));
@@ -879,7 +886,9 @@ function szRangeExtract(range) {
 function szClipRange(range) {
     const chat = document.getElementById('chat'); if (!chat) return range;
     const all = [...chat.children].filter(m => m.matches?.('.mes, [mesid]'));
-    const hit = all.filter(m => { try { return range.intersectsNode(m) && (m.textContent || '').trim(); } catch (e) { return false; } });
+    let hit = all.filter(m => { try { return range.intersectsNode(m) && (m.textContent || '').trim(); } catch (e) { return false; } });
+    // 1.4.5：只擦到边（选中部分没有字）的消息不算
+    if (hit.length > 1) { const real = hit.filter(m => { try { const b = m.querySelector('.mes_text') || m, r = range.cloneRange(), a = document.createRange(); a.selectNodeContents(b); if (r.compareBoundaryPoints(Range.START_TO_START, a) < 0) r.setStart(a.startContainer, a.startOffset); if (r.compareBoundaryPoints(Range.END_TO_END, a) > 0) r.setEnd(a.endContainer, a.endOffset); return r.compareBoundaryPoints(Range.START_TO_END, a) > 0 && r.compareBoundaryPoints(Range.END_TO_START, a) < 0 && !!r.toString().trim(); } catch (e) { return true; } }); if (real.length) hit = real; }
     if (!hit.length) return range;
     const vh = window.visualViewport?.height || window.innerHeight;
     const vis = m => { const r = m.getBoundingClientRect(); return r.bottom > 0 && r.top < vh && r.height > 0; };
@@ -896,17 +905,112 @@ function szClipRange(range) {
     } catch (e) { return range; }
     return r.collapsed ? null : r;
 }
+/* 1.4.5：美化头卡 / 状态栏 / 代码块等「非正文块」
+   - 渲染时给 .mes_text 里的这些块加 sz-deco 类，开启摘录按钮时 CSS 设为不可选中（安卓选区不会再吸到消息开头的头卡上）
+   - 摘录时兜底：选区起点在消息开头的非正文块之前或之中 → 从块后的第一段正文开始；终点落在别的块里 → 收到块之前 */
+const SZ_DECO_MEDIA = 'iframe,pre,details,table,img,svg,canvas,video,audio,picture,figure,hr,object,embed';
+const SZ_PLAIN_TAGS = /^(p|blockquote|h[1-6]|ul|ol|li|span|b|i|em|strong|q|font|a|small|big|u|s|del|ins|mark|center|sub|sup|ruby|cite)$/;
+const SZ_DECO_STYLE = /background|border|box-shadow|position\s*:\s*(absolute|relative|fixed|sticky)|display\s*:\s*(flex|grid|inline-flex|inline-grid)|clip-path|backdrop-filter|linear-gradient/i;
+const SZ_DECO_CLASS = /status|state-?bar|card|header|banner|panel|badge|moon|weather|location|date|title|meta|info|scene|cover|hero|profile|deco|tag\b/i;
+function szDecoDisp(el) { try { return el.ownerDocument.defaultView.getComputedStyle(el).display || ''; } catch (e) { return ''; } }
+function szDecoWrapper(n, host) {
+    const all = (host.textContent || '').replace(/\s+/g, '').length, mine = (n.textContent || '').replace(/\s+/g, '').length;
+    return !!(all && mine / all > 0.6 && n.children.length > 1);
+}
+function szDecoEl(n, host) {
+    if (!n || n.nodeType !== 1 || n.matches('.sz-root, br') || n.matches(SZ_MES_META)) return false;
+    if (n.classList.contains('sz-deco')) return true;
+    if (n.matches(SZ_DECO_MEDIA)) return true;
+    if (n.localName === 'code' && n.parentElement === host) return true;
+    if (szDecoWrapper(n, host)) return false; // 美化外层大包裹：不整块算，往里看
+    const st = n.getAttribute('style') || '', cls = (n.getAttribute('class') || '') + ' ' + (n.id || '');
+    const media = !!n.querySelector(SZ_DECO_MEDIA);
+    if (SZ_PLAIN_TAGS.test(n.localName) && !SZ_DECO_STYLE.test(st) && !media && !/status|state-?bar|card|banner|panel/i.test(cls)) return false;
+    if (szPanelEl(n) || szSkipEl(n)) return true;
+    const lines = szElLines(n, szDecoDisp), txt = lines.join('\n');
+    const longN = lines.filter(l => szNorm(l).length >= 20 && /[。！？!?…」”』]/.test(l)).length;
+    const prose = szProseLike(txt) && longN >= 2 && longN / Math.max(1, lines.length) >= 0.5;
+    if (media) return !prose || longN < 3;
+    if (SZ_DECO_STYLE.test(st) || SZ_DECO_CLASS.test(cls) || !SZ_PLAIN_TAGS.test(n.localName) && !/^(div|section|article|main)$/.test(n.localName)) return !prose;
+    if (szMetaEl(n, szDecoDisp)) return true;
+    return false;
+}
+// 正文容器里的块：非正文块加类；美化大包裹往里看（最多 3 层）
+function szMarkDeco(root = document.getElementById('chat')) {
+    if (!root) return;
+    root.querySelectorAll('.mes_text').forEach(host => {
+        const sig = host.innerHTML.length + ':' + host.childElementCount;
+        if (host.__szDeco === sig) return;
+        const walk = (box, d) => {
+            for (const c of box.children) {
+                if (c.classList.contains('sz-deco')) continue;
+                if (szDecoEl(c, host)) c.classList.add('sz-deco');
+                else if (d < 3 && szDecoWrapper(c, host)) walk(c, d + 1);
+            }
+        };
+        try { walk(host, 0); } catch (e) { /* */ }
+        host.__szDeco = host.innerHTML.length + ':' + host.childElementCount;
+    });
+}
+function szDecoCss() {
+    if (!document.getElementById('sz-deco-css')) {
+        const st = document.createElement('style'); st.id = 'sz-deco-css';
+        st.textContent = `body.sz-selon #chat .mes_text .sz-deco,body.sz-selon #chat .mes_text .sz-deco *,body.sz-selon #chat .mes_text :is(${SZ_DECO_MEDIA}),body.sz-selon #chat .mes_text :is(${SZ_DECO_MEDIA}) *{-webkit-user-select:none!important;user-select:none!important;}`;
+        document.head.appendChild(st);
+    }
+    document.body.classList.toggle('sz-selon', !!S().selBtn);
+}
+// 块里的第一个正文节点（跳过开头的非正文块）；没有开头非正文块 → null
+function szFirstProse(host) {
+    let deco = false, hit = null;
+    const walk = (box, d) => {
+        for (const c of box.childNodes) {
+            if (c.nodeType === 3) { if (c.data.trim()) { hit = c; return true; } continue; }
+            if (c.nodeType !== 1) continue;
+            if (!(c.textContent || '').trim() && !c.matches(SZ_DECO_MEDIA) && !c.querySelector(SZ_DECO_MEDIA)) continue;
+            if (szHardSkip(c) || szDecoEl(c, host)) { deco = true; continue; }
+            if (d < 3 && szDecoWrapper(c, host)) { if (walk(c, d + 1)) return true; continue; }
+            hit = c; return true;
+        }
+        return false;
+    };
+    walk(host, 0);
+    return deco && hit ? hit : null;
+}
+function szDecoOf(node, host) {
+    let n = node && (node.nodeType === 1 ? node : node.parentElement), out = null;
+    while (n && n !== host && host.contains(n)) { if (n.classList.contains('sz-deco') || n.matches(SZ_DECO_MEDIA) || (n.parentElement && szDecoEl(n, host))) out = n; n = n.parentElement; }
+    return out;
+}
+function szTrimDeco(range) {
+    const r = range.cloneRange();
+    try {
+        const sm = szTopMes(r.startContainer) || szTopMes(r.startContainer.childNodes?.[r.startOffset]);
+        const sh = sm && sm.querySelector('.mes_text');
+        if (sh) {
+            const sd = szDecoOf(r.startContainer, sh);
+            const ed = szDecoOf(r.endContainer, sh);
+            if (sd && sd !== ed) r.setStartAfter(sd);
+            const fp = szFirstProse(sh);
+            if (fp) { const b = document.createRange(); b.setStartBefore(fp); if (r.compareBoundaryPoints(Range.START_TO_START, b) < 0) r.setStartBefore(fp); }
+        }
+        const em = szTopMes(r.endContainer), eh = em && em.querySelector('.mes_text');
+        if (eh) { const ed = szDecoOf(r.endContainer, eh), sd = szDecoOf(r.startContainer, eh); if (ed && ed !== sd) r.setEndBefore(ed); }
+    } catch (e) { return range; }
+    return r.collapsed ? range : r;
+}
 function selInfoDoc(sel, frame) {
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-    const raw = normSel(sel.toString()); if (!raw) return null;
     let range = sel.getRangeAt(0);
+    // 1.4.5：不可选中的块（美化头卡等）里 sel.toString() 为空，改用 range 自己的文字
+    const raw = normSel(sel.toString()) || normSel(range.toString()); if (!raw) return null;
     const node = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
     if (!node) return null;
     if (node.closest('textarea, input, [contenteditable="true"], .mes_edit, .sz-root')) return null;
     // 选区整个落在真正的代码块 / 思考过程里 → 不出按钮
     if (node.closest(SZ_CODE_SEL)) return null;
     let mesEls, text;
-    if (!frame) { const cr = szClipRange(range); if (!cr) return null; range = cr; }
+    if (!frame) { const cr = szClipRange(range); if (!cr) return null; range = szTrimDeco(cr); }
     const ex = szRangeExtract(range);
     if (frame) {
         // 美化 iframe 里的选区：属于 iframe 所在的那条消息
@@ -5367,7 +5471,7 @@ function renderSettings() {
   </section>
   <p class="sz-ver">书摘 v${VERSION}</p>
 </div>`;
-    p.querySelectorAll('[data-k]').forEach(i => i.addEventListener('change', () => { S()[i.dataset.k] = i.checked; save(); if (i.dataset.k === 'selBtn' && !i.checked) hideSelBtn(); }));
+    p.querySelectorAll('[data-k]').forEach(i => i.addEventListener('change', () => { S()[i.dataset.k] = i.checked; save(); if (i.dataset.k === 'selBtn') { szDecoCss(); if (!i.checked) hideSelBtn(); } }));
     p.querySelector('.sz-chapfmt').addEventListener('change', e => { s.chapFmt = e.target.value.trim(); save(); });
     { const mw = p.querySelector('.sz-set-mask'); mw.innerHTML = maskBoxHtml(); bindMaskBox(mw); }
     IMG.meta().then(m => { const n = m.length, mb = m.reduce((a, x) => a + x.size, 0) / 1048576; const st = p.querySelector('.sz-imgstat'); if (st) st.textContent = n ? `共 ${n} 张 · ${mb.toFixed(mb < 10 ? 1 : 0)} MB` : '还没有图片'; }).catch(() => { const st = p.querySelector('.sz-imgstat'); if (st) st.textContent = '读取失败'; });
@@ -5597,7 +5701,7 @@ function init() {
     try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme); } catch (e) { /* */ }
     loadAll().then(renderPanel).catch(e => console.warn('[书摘] IndexedDB 不可用', e));
     KV.get('custBg').then(v => { if (typeof v === 'string') CUST_BG = v; }).catch(() => 0);
-    const ui = () => { addSettingsPanel(); addWandItem(); addMesButtons(); applyMarks(); };
+    const ui = () => { addSettingsPanel(); addWandItem(); addMesButtons(); applyMarks(); szDecoCss(); szMarkDeco(); };
     ui();
     // 消息按钮：事件委托 + 监听新消息
     document.addEventListener('click', e => {
@@ -5610,7 +5714,7 @@ function init() {
     }, true);
     const chat = () => document.getElementById('chat');
     let mo = null;
-    const watch = () => { const c = chat(); if (!c || mo) return; mo = new MutationObserver(() => { clearTimeout(watch._t); watch._t = setTimeout(() => { addMesButtons(); applyMarks(); szHookFrames(); }, 60); }); mo.observe(c, { childList: true, subtree: true }); };
+    const watch = () => { const c = chat(); if (!c || mo) return; mo = new MutationObserver(() => { clearTimeout(watch._t); watch._t = setTimeout(() => { addMesButtons(); applyMarks(); szHookFrames(); szMarkDeco(); }, 60); }); mo.observe(c, { childList: true, subtree: true }); };
     watch();
     try {
         const { eventSource, eventTypes: E } = ctx();
@@ -5627,7 +5731,7 @@ function init() {
     let tries = 0;
     const t = setInterval(() => { ui(); watch(); if ((document.getElementById('sz-settings') && document.getElementById('sz-wand') && mo) || ++tries > 30) clearInterval(t); }, 1000);
     setTimeout(showChangelog, 1400);
-    window.ShuZhai = { open: openBook, changelog: openChangelog, capture: openCapture, exportPng: cardToPng, version: VERSION, _parse: parseComments, _render: renderCard, _trace: TRACE, _batch: batchPng, _reply: genReply, _pick: pickTemplate };
+    window.ShuZhai = { open: openBook, changelog: openChangelog, capture: openCapture, exportPng: cardToPng, version: VERSION, _parse: parseComments, _render: renderCard, _trace: TRACE, _batch: batchPng, _reply: genReply, _pick: pickTemplate, _markDeco: szMarkDeco };
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
