@@ -24,9 +24,9 @@
 #sz-overlay {
     position: fixed; inset: 0; z-index: 100000;
     background: rgba(30, 32, 38, 0); display: flex; align-items: flex-end; justify-content: center;
-    pointer-events: none; transition: background .25s, backdrop-filter .25s;
+    pointer-events: none; transition: background .25s;
 }
-#sz-overlay.open { background: rgba(30, 32, 38, .28); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); pointer-events: auto; }
+#sz-overlay.open { background: rgba(30, 32, 38, .32); pointer-events: auto; } /* 1.4.6：去掉背景模糊（安卓 GPU 很吃力） */
 .sz-sheet {
     width: 100%; max-width: 520px; height: 92dvh; max-height: 92vh;
     background: var(--sz-bg); border-radius: 22px 22px 0 0; box-shadow: 0 -10px 40px rgba(0, 0, 0, .12);
@@ -946,3 +946,17 @@ body.sz-dark .sz-cl-chev, body.sz-dark .sz-cl-entry-r { color: #6b7079; }
 .sz-mask-box .sz-input { width: 100%; box-sizing: border-box; }
 .sz-mask-box .sz-hint { margin: 10px 0 0; }
 body.sz-dark .sz-mask-wrap { background: #1c1d21; }
+
+/* 1.4.6：选择图片模板 = 摘录详情「卡片模板」同款：一排名字 + 一张预览；不用模糊 / 大阴影 / 滤镜 */
+.sz-pick-ov .sz-modal.sz-pick-tabs { box-shadow: 0 -2px 8px rgba(0,0,0,.08); }
+.sz-pick-tabs .sz-modal-head small { font-size: 12.5px; color: var(--sz-sub); font-variant-numeric: tabular-nums; }
+.sz-pick-tabs .sz-pk-sub { font-size: 12px; color: var(--sz-sub); margin: -6px 0 8px; }
+.sz-pick-tabs .sz-pk-tabs { margin: 0 0 12px; }
+.sz-pkp-box { display: flex; justify-content: center; }
+.sz-pick-tabs .sz-pkp { margin: 0 auto; border: 0; border-radius: 8px; background: transparent; box-shadow: 0 1px 6px rgba(20,24,32,.14); cursor: zoom-in; -webkit-tap-highlight-color: transparent; contain: layout paint; }
+.sz-pick-tabs .sz-pkp:not([data-t]) { width: 62%; height: 220px; background: #f3f4f6; box-shadow: none; }
+.sz-pkp-in, .sz-pkp-in * { pointer-events: none !important; -webkit-user-drag: none; user-select: none; }
+.sz-pick-tabs .sz-tpl-name { text-align: center; margin: 8px 0 4px; }
+body.sz-dark .sz-pick-tabs .sz-pkp:not([data-t]) { background: #26282d; }
+.sz-pick-ov .sz-modal.sz-pick-tabs { contain: layout style paint; }
+.sz-pick-tabs .sz-pk-tabs { contain: layout style paint; }

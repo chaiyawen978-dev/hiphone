@@ -2,12 +2,17 @@
 // 聊天里选中一句话 / 点消息上的「摘录」→ 记下角色、日期、聊天 → 存进书摘本（IndexedDB）
 // 书摘本：筛选 / 搜索 / 排序 / 收藏 / 多选删除 / 备份；AI 生成各平台风格评论；多款模板生成摘抄卡片 PNG；评论与导出图片都存进书摘。
 const MODULE = 'shuzhai';
-const VERSION = '1.4.5';
+const VERSION = '1.4.6';
 function szFixX() { document.querySelectorAll('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body').forEach(e => { if (e.scrollLeft) e.scrollLeft = 0; }); }
 document.addEventListener('scroll', e => { const t = e.target; if (t && t.scrollLeft && t.matches?.('#sz-overlay, .sz-sheet, .sz-pages, .sz-page, .sz-body')) t.scrollLeft = 0; }, true);
 const NAME = '书摘';
 // 每个版本一条，最新的在最上面；日期为北京时间。1.0.6 及更早的版本在导入仓库前没有分版本记录，合在 1.0.6 里。
 const CHANGELOG = [
+    { v: '1.4.6', d: '2026-12-14', items: [
+        '「选择图片模板」改成和摘录详情「卡片模板」一样：上面一排模板名字，点名字切换，下面只显示当前模板一张预览，点预览看大图，不再是 41 张一起画的轮播，打开和切换都不卡了',
+        '弹窗先出来、预览随后画好；连续快点名字只画最后一个；头像等大图只解码一次',
+        '去掉书摘本背景模糊；聊天变动时只处理有变化的消息，不再每次扫整个聊天',
+    ] },
     { v: '1.4.5', d: '2026-12-14', items: [
         '修复安卓长按拖选七八段以上时，选区起点跳到消息开头，把顶部的美化头卡（头像图片、@名字、编号、日期、天气、月相、标题、引言、地点、场景行）和前面的正文一起摘进去',
         '开启「摘录」按钮时，消息里的美化卡片、状态栏、代码块、折叠块、表格、图片设为不可选中，系统选区不会再吸到这些块上',
@@ -160,8 +165,11 @@ const CARD_W = 360;
 
 /* ---------------- 基础 ---------------- */
 function ctx() { return SillyTavern.getContext(); }
+// 1.4.6：SillyTavern.getContext() 每次都新建一个大对象，S() 调用很频繁 → 把设置对象缓存 1 秒
+let _extS = null, _extT = 0;
 function S() {
-    const all = ctx().extensionSettings;
+    const now = Date.now(); if (!_extS || now - _extT > 1000) { _extS = ctx().extensionSettings; _extT = now; }
+    const all = _extS;
     if (!all[MODULE] || typeof all[MODULE] !== 'object') all[MODULE] = {};
     const s = all[MODULE];
     const d = { count: 8, intensity: 'normal', authorReply: true, followFont: true, showNote: true, tpl: 'custom', sort: 'new', selBtn: true, lpWhole: false, retry429: true, chapShow: true, chapFmt: '第{n}章', ntTitle: 'none', ntTitleText: '', lastVoice: '', keepImgs: true, shelfView: 'grid', shelfSort: 'recent', shelfStyle: 'ios' };
@@ -568,7 +576,7 @@ function mesWholeText(mesEl) {
 
 /* ---------------- 采集：消息按钮 + 选中文字浮动按钮 ---------------- */
 function addMesButtons(root = document) {
-    root.querySelectorAll('.mes, [mesid]').forEach(m => {
+    (root.matches?.('.mes, [mesid]') ? [root] : root.querySelectorAll('.mes, [mesid]')).forEach(m => {
         const box = m.querySelector('.extraMesButtons') || m.querySelector('.mes_buttons');
         if (!box || box.querySelector('.sz-mes-btn')) return;
         const b = el('<div title="摘录到书摘本" class="mes_button sz-mes-btn fa-solid fa-bookmark interactable" tabindex="0"></div>');
@@ -936,10 +944,11 @@ function szDecoEl(n, host) {
     return false;
 }
 // 正文容器里的块：非正文块加类；美化大包裹往里看（最多 3 层）
+function szDecoSig(h) { return h.textContent.length + ':' + h.childElementCount + ':' + h.getElementsByTagName('*').length; }
 function szMarkDeco(root = document.getElementById('chat')) {
     if (!root) return;
     root.querySelectorAll('.mes_text').forEach(host => {
-        const sig = host.innerHTML.length + ':' + host.childElementCount;
+        const sig = szDecoSig(host); // 1.4.6：不再序列化 innerHTML
         if (host.__szDeco === sig) return;
         const walk = (box, d) => {
             for (const c of box.children) {
@@ -949,7 +958,7 @@ function szMarkDeco(root = document.getElementById('chat')) {
             }
         };
         try { walk(host, 0); } catch (e) { /* */ }
-        host.__szDeco = host.innerHTML.length + ':' + host.childElementCount;
+        host.__szDeco = szDecoSig(host);
     });
 }
 function szDecoCss() {
@@ -1319,6 +1328,7 @@ function openQuoteBook() {
     const close = () => { box.classList.remove('open'); setTimeout(() => box.remove(), 220); };
     const openedAt = Date.now();
     box.addEventListener('click', async e => {
+        e.stopPropagation(); // 1.4.6：同上，不让酒馆的委托处理弹窗里的点击
         if (e.target === box) { if (Date.now() - openedAt > 450) close(); return; }
         const b = e.target.closest('[data-x]'); if (!b) return; const x = b.dataset.x;
         if (x === 'close') close();
@@ -1406,6 +1416,7 @@ async function openCapture(mesEl, presetText) {
     const openedAt = Date.now();
     let busy = false;
     box.addEventListener('click', async e => {
+        e.stopPropagation(); // 1.4.6：同上，不让酒馆的委托处理弹窗里的点击
         if (e.target === box) { if (Date.now() - openedAt > 450 && !busy) close(); return; }
         const b = e.target.closest('[data-x]'); if (!b || busy) return;
         if (b.dataset.x === 'close') close();
@@ -4186,7 +4197,8 @@ function pickModal(inner, onMount) {
         const b = el(`<div class="sz-root sz-modal-ov sz-pick-ov"><div class="sz-modal sz-pick">${inner}</div></div>`);
         document.body.appendChild(b); requestAnimationFrame(() => b.classList.add('open'));
         const done = v => { b.classList.remove('open'); setTimeout(() => b.remove(), 200); res(v); };
-        b.addEventListener('click', e => { if (e.target === b) { done(null); return; } const x = e.target.closest('[data-pk]'); if (x) onMount.click(x, done); });
+        // 1.4.6：弹窗里的点击不再冒泡到酒馆的 document 委托（jQuery 每次点击都要把整条祖先链匹配一遍，手机上一下几十毫秒）
+        b.addEventListener('click', e => { e.stopPropagation(); if (e.target === b) { done(null); return; } const x = e.target.closest('[data-pk]'); if (x) onMount.click(x, done); });
         onMount.mount?.(b);
     });
 }
@@ -4423,6 +4435,7 @@ async function askConfirm(msg, okText = '删除') {
 }
 function bindBook() {
     sheet.addEventListener('click', async e => {
+        e.stopPropagation(); // 1.4.6：书摘本里的点击不冒泡到酒馆的 document 委托（每次点击省几十毫秒）
         if (e.target === sheet) { closeBook(); return; }
         const chip = e.target.closest('.sz-chip');
         if (chip) { V.fav = chip.dataset.fav === '1'; renderList(); return; }
@@ -4575,6 +4588,16 @@ function renderDetailBits() { setTimeout(szFixX, 0);
     renderTune();
     { const tv = tplOf(S().tpl).voice; p.querySelector('.sz-tpl-name').textContent = tplOf(S().tpl).name + (tv ? ` · 显示${VOICES[tv]}评论${commentsOf(ex, tv).length ? '' : '（还没生成）'}` : ' · 不含评论'); }
     renderComments(); renderPreview();
+}
+function renderDetailTpl() {
+    const p = sheet.querySelector('.sz-p-detail'); const ex = curEx(); if (!p || !ex) return;
+    const id = S().tpl, tn = tplOf(id);
+    p.querySelector('.sz-dtpl button.on')?.classList.remove('on'); p.querySelector(`.sz-dtpl button[data-t="${id}"]`)?.classList.add('on');
+    const pb = p.querySelector('.sz-png span'); if (pb) pb.textContent = dfootPngText(id); renderCmx();
+    const gr = p.querySelector('.sz-gm-row'); if (gr) gr.innerHTML = tn.voice ? `<div class="sz-seg sz-gm-seg">${Object.keys(GEN_MODES).map(k => `<button type="button" data-act="gmode" data-gm="${k}" class="${genMode() === k ? 'on' : ''}">${GEN_SHORT[k]}</button>`).join('')}</div><p class="sz-hint sz-gm-hint">${esc(GEN_HINT[genMode()])}</p>` : '';
+    renderTune();
+    p.querySelector('.sz-tpl-name').textContent = tn.name + (tn.voice ? ` · 显示${VOICES[tn.voice]}评论${commentsOf(ex, tn.voice).length ? '' : '（还没生成）'}` : ' · 不含评论');
+    renderPreview();
 }
 function renderChapUi() {
     const p = sheet?.querySelector('.sz-p-detail'); const ex = curEx(); if (!p || !ex) return;
@@ -4847,22 +4870,12 @@ function renderComments() {
 }
 let prevTimer = 0, prevDeb = 0;
 // 1.3.7：只画当前模板一张小预览；连续快速点名字时合并成最后一次再画
-function renderPreview() { if (prevDeb) return; prevDeb = setTimeout(() => { prevDeb = 0; drawPreview(); }, 60); }
+let prevLast = 0; // 1.4.6：空闲时马上画，刚画过才合并（以前固定等 60ms）
+function renderPreview() { if (prevDeb) return; prevDeb = setTimeout(() => { prevDeb = 0; prevLast = performance.now(); drawPreview(); }, performance.now() - prevLast < 120 ? 90 : 0); }
 function drawPreview() {
     const p = sheet?.querySelector('.sz-p-detail'); const ex = curEx(); if (!p || !ex) return;
     const wrap = p.querySelector('.sz-preview'), inner = p.querySelector('.sz-preview-in'); if (!wrap || !inner) return;
-    inner.innerHTML = renderCard(ex, S().tpl, { preview: true });
-    const card = inner.firstElementChild; card.setAttribute('style', cardStyle(S().tpl));
-    applyImgAdj(card, S().tpl); renderImgAdj(card);
-    card.querySelectorAll('img').forEach(i => { i.draggable = false; });
-    const fit = () => {
-        const w = wrap.parentElement?.clientWidth || 320; const ch = card.offsetHeight || 1;
-        const sc = Math.min(1, w / CARD_W, PV_MAX_H / ch);
-        inner.style.transform = `scale(${sc})`; inner.style.width = CARD_W + 'px';
-        wrap.style.width = Math.ceil(CARD_W * sc) + 'px'; wrap.style.height = Math.ceil(ch * sc) + 'px';
-    };
-    fit(); card.querySelectorAll('img').forEach(i => i.addEventListener('load', fit));
-    clearTimeout(prevTimer); prevTimer = setTimeout(fit, 300);
+    const card = drawCardPreview(wrap, inner, ex, S().tpl, PV_MAX_H); if (card) renderImgAdj(card);
 }
 const PV_MAX_H = 260;
 async function previewBig(ex, tplId) {
@@ -4878,7 +4891,9 @@ async function onDetailAct(act, b) {
     else if (act === 'voice') { V.voice = b.dataset.v; S().lastVoice = V.voice; save(); renderDetailBits(); }
     else if (act === 'tpl') {
         // 选模板只切换下方评论标签去看对应口吻，不会反过来改模板
-        S().tpl = b.dataset.t; save(); const t = tplOf(b.dataset.t); if (t.voice && b.dataset.t !== 'custom') V.voice = t.voice; renderDetailBits();
+        // 1.4.6：只改和模板有关的几处（名字高亮、说明、按钮文字、生成方式、调色、预览）；口吻变了才整页重画
+        const ov = V.voice; S().tpl = b.dataset.t; save(); const t = tplOf(b.dataset.t); if (t.voice && b.dataset.t !== 'custom') V.voice = t.voice;
+        if (V.voice !== ov) renderDetailBits(); else renderDetailTpl();
     }
     else if (act === 'pvbig') previewBig(ex, S().tpl);
     else if (act === 'chaphide') { ex.chapterHide = !ex.chapterHide; if (ex.chapterHide) ex.chapter = ''; await saveEx(ex); renderChapUi(); renderPreview(); }
@@ -5003,174 +5018,115 @@ async function genTogether(ex, tplId) {
     v.show(blob, name, { tip });
 }
 
-/* ---------------- 1.3.0：选模板改成横向滑动 ---------------- */
+/* ---------------- 1.4.6：选图片模板 = 摘录详情「卡片模板」同款（一排名字 + 一张预览） ----------------
+   以前是 41 张实时预览的横向轮播，安卓上一打开要卡好几秒。现在：
+   - 弹窗先出来，预览下一帧再画；只画当前选中的一张，切换时只换预览节点
+   - 连续快速点名字只画最后一个；头像等大图 data URL 转成缓存的 blob 地址，不再每次重新解码 */
 async function pickTemplate(ex, opt = {}) {
     const fixed = opt.mode && GEN_MODES[opt.mode] ? opt.mode : ''; // 1.3.4：固定生成方式时不显示方式选择
     injectCardCss();
     let cur = TPLS.some(t => t.id === S().tpl) ? S().tpl : TPLS[0].id;
-    let tc = null, box = null, tuneOn = false;
-    const info = (id, i, n) => {
-        cur = id; const t = tplOf(cur);
-        box.querySelector('.sz-car-cnt').textContent = `${i + 1} / ${n}`;
-        box.querySelector('.sz-pick-name').textContent = t.name + (t.voice ? (commentsOf(ex, t.voice).length ? ` · 已有${VOICES[t.voice]}评论` : ` · 可生成${VOICES[t.voice]}评论`) : ' · 不含评论');
+    let box = null, tuneOn = false, pvT = 0, lastDraw = 0, onBtn = null, dead = false, maxH = 260, boxW = 0;
+    const drawPv = () => {
+        pvT = 0; if (dead || !box) return; lastDraw = performance.now();
+        const wrap = box.querySelector('.sz-pkp'), inner = box.querySelector('.sz-pkp-in');
+        wrap.dataset.t = cur;
+        if (!boxW) { maxH = PK_PV_MAX_H(); boxW = wrap.parentElement.clientWidth; } // 弹窗尺寸只量一次
+        drawCardPreview(wrap, inner, ex, cur, maxH, boxW);
+    };
+    // 连续快点：刚画过（120ms 内）就等 90ms 合并成最后一次
+    const schedPv = () => { clearTimeout(pvT); pvT = setTimeout(drawPv, performance.now() - lastDraw < 120 ? 90 : 0); };
+    const scrollTab = () => { const vb = onBtn, vs = vb?.parentElement; if (vb && vs) vs.scrollLeft = Math.max(0, vb.offsetLeft - (vs.clientWidth - vb.offsetWidth) / 2); };
+    const info = () => {
+        const t = tplOf(cur); const i = TPLS.findIndex(x => x.id === cur);
+        const nb = box.querySelector(`.sz-pk-tabs button[data-t="${cur}"]`);
+        if (nb !== onBtn) { onBtn?.classList.remove('on'); nb?.classList.add('on'); onBtn = nb; }
+        box.querySelector('.sz-car-cnt').textContent = `${i + 1} / ${TPLS.length}`;
+        box.querySelector('.sz-tpl-name').textContent = t.name + (t.voice ? (commentsOf(ex, t.voice).length ? ` · 已有${VOICES[t.voice]}评论` : ` · 可生成${VOICES[t.voice]}评论`) : ' · 不含评论');
         box.querySelector('.sz-gm-box').innerHTML = !t.voice ? '<p class="sz-hint sz-gm-none">这个模板不含评论，直接生成图片。</p>' : fixed ? `<p class="sz-hint sz-gm-none">${esc(GEN_HINT[fixed])}</p>` : genModeList();
         box.querySelector('.sz-pick-ok span').textContent = t.voice ? ({ both: '一起生成', cfirst: '先生成评论', img: '只生成图片' })[fixed || genMode()] : '生成图片';
-        if (!(tuneOn && box.querySelector('.sz-pk-tune').dataset.t === cur)) renderPickTune();
+        const tb = box.querySelector('.sz-pk-tnbtn'); tb.classList.toggle('tuned', isCustomized(cur));
+        if (tuneOn && box.querySelector('.sz-pk-tune').dataset.t !== cur) renderPickTune();
     };
-    // 1.3.1：给当前居中的模板调颜色 / 字体，预览实时变
-    const redrawCur = () => { tc?.redraw(cur); const tb = box.querySelector('.sz-pk-tnbtn'); tb?.classList.toggle('tuned', isCustomized(cur)); };
+    const redrawCur = () => { schedPv(); box.querySelector('.sz-pk-tnbtn')?.classList.toggle('tuned', isCustomized(cur)); };
     const renderPickTune = () => {
         const tb = box.querySelector('.sz-pk-tnbtn'); const tn = box.querySelector('.sz-pk-tune');
-        tb.classList.toggle('on', tuneOn); tb.classList.toggle('tuned', isCustomized(cur)); box.classList.toggle('tuning', tuneOn);
+        tb.classList.toggle('on', tuneOn); tb.classList.toggle('tuned', isCustomized(cur));
         tn.hidden = !tuneOn; if (!tuneOn) { tn.innerHTML = ''; tn.dataset.t = ''; return; }
         const id = cur; tn.dataset.t = id;
         tn.innerHTML = `<div class="sz-tn-head"><b>${esc(tplOf(id).name)} · 颜色 / 字体</b><button type="button" class="sz-tn-reset" data-tn="reset">恢复默认</button></div>${colorRowsHtml(id)}${fontRowsHtml(id)}`;
         bindTplTune(tn, id, redrawCur, () => { renderPickTune(); redrawCur(); });
         tn.querySelector('[data-tn="reset"]').addEventListener('click', () => { const s = S(); if (s.colors) delete s.colors[id]; if (s.tplFonts) delete s.tplFonts[id]; save(); renderPickTune(); redrawCur(); toast('已恢复默认', 'mini'); });
     };
+    const end = () => { dead = true; clearTimeout(pvT); };
     return pickModal(`
 <div class="sz-modal-head"><b>选择图片模板</b><small class="sz-car-cnt"></small></div>
-${tplCarHtml()}
-<div class="sz-pick-name"></div>
-<div class="sz-pk-tnbar"><button type="button" class="sz-tune-btn sz-pk-tnbtn" data-pk="tune">${ICON.palette}<span>调整颜色 / 字体</span></button><button type="button" class="sz-tune-btn sz-mask-btn${maskOn() ? ' tuned' : ''}" data-pk="mask">${ICON_MASK}<span>${esc(maskSummary())}</span></button></div>
+<div class="sz-sec-sub sz-pk-sub">点名字切换，点预览看大图</div>
+<div class="sz-seg sz-seg-scroll sz-dtpl sz-pk-tabs">${TPLS.map(t => `<button type="button" data-pk="tpl" data-t="${t.id}">${esc(t.short)}</button>`).join('')}</div>
+<div class="sz-pkp-box"><div class="sz-preview sz-pkp" data-pk="big" role="button" aria-label="看大图"><div class="sz-preview-in sz-pkp-in"></div></div></div>
+<div class="sz-tpl-name"></div>
+<div class="sz-dtn-bar sz-pk-tnbar"><button type="button" class="sz-tune-btn sz-pk-tnbtn" data-pk="tune">${ICON.palette}<span>调整颜色 / 字体</span></button><button type="button" class="sz-tune-btn sz-mask-btn${maskOn() ? ' tuned' : ''}" data-pk="mask">${ICON_MASK}<span>${esc(maskSummary())}</span></button></div>
 <div class="sz-tune sz-pk-tune" hidden></div>
 <div class="sz-mask-wrap sz-pk-mask" hidden></div>
 <div class="sz-gm-box"></div>
 <div class="sz-modal-foot"><button class="sz-btn" data-pk="cancel" type="button">取消</button><button class="sz-btn sz-btn-primary sz-pick-ok" data-pk="ok" type="button">${ICON.img}<span>生成图片</span></button></div>`, {
         mount: b => {
-            box = b.querySelector('.sz-pick'); box.classList.add('sz-pick-car');
-            tc = bindTplCar(box, { ex: () => ex, cur, onChange: info });
+            box = b.querySelector('.sz-pick'); box.classList.add('sz-pick-tabs');
+            info();
+            // 弹窗先出现，下一帧再把选中的名字滚到中间、画预览
+            requestAnimationFrame(() => setTimeout(() => { if (dead) return; scrollTab(); drawPv(); }, 0));
         },
         click: (x, done) => {
             const pk = x.dataset.pk;
-            if (pk === 'gm') { S().genMode = x.dataset.gm; save(); info(cur, tc.index(), tc.count()); return; }
+            if (pk === 'tpl') { if (x.dataset.t === cur) return; cur = x.dataset.t; info(); schedPv(); return; }
+            if (pk === 'big') { previewBig(ex, cur); return; }
+            if (pk === 'gm') { S().genMode = x.dataset.gm; save(); info(); return; }
             if (pk === 'mask') {
                 const w = box.querySelector('.sz-pk-mask'); w.hidden = !w.hidden; x.classList.toggle('on', !w.hidden);
                 if (!w.hidden) {
                     w.innerHTML = maskBoxHtml();
-                    bindMaskBox(w, () => { const mb = box.querySelector('.sz-mask-btn'); mb.querySelector('span').textContent = maskSummary(); mb.classList.toggle('tuned', maskOn()); tc.redrawAll(); });
+                    bindMaskBox(w, () => { const mb = box.querySelector('.sz-mask-btn'); mb.querySelector('span').textContent = maskSummary(); mb.classList.toggle('tuned', maskOn()); schedPv(); });
                     requestAnimationFrame(() => w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
                 } else w.innerHTML = '';
                 return;
             }
-            if (pk === 'tune') { tuneOn = !tuneOn; renderPickTune(); requestAnimationFrame(() => { tc.refit(); if (tuneOn) box.querySelector('.sz-pk-tune')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }); return; }
-            if (pk === 'cancel') { tc.destroy(); done(null); }
-            if (pk === 'ok') { S().tpl = cur; save(); tc.destroy(); done(cur); }
+            if (pk === 'tune') { tuneOn = !tuneOn; renderPickTune(); if (tuneOn) requestAnimationFrame(() => box.querySelector('.sz-pk-tune')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); return; }
+            if (pk === 'cancel') { end(); done(null); }
+            if (pk === 'ok') { S().tpl = cur; save(); end(); done(cur); }
         },
     });
 }
-
-/* ---------------- 1.3.3：左右滑动选模板（选图片模板弹窗 + 摘录详情共用） ----------------
-   不再用原生横向滚动（部分安卓浏览器 / WebView 里外层 touch-action、嵌套的竖向滚动预览会把横滑吃掉），
-   改成 transform 轨道 + 自己处理 touch / 鼠标拖动：横向手势锁定后 preventDefault + stopPropagation，竖向手势照常滚页面。 */
-function tplCarHtml() {
-    // 1.3.6：去掉分类，全部模板都在一排里滑
-    return `<div class="sz-car-wrap">
-<div class="sz-car"><div class="sz-car-track">${TPLS.map(t => `<div class="sz-car-sl" data-t="${t.id}"><div class="sz-car-pv"><div class="sz-car-sz"><div class="sz-car-in"></div></div></div><div class="sz-car-nm"><b>${esc(t.short)}</b>${t.voice ? `<small>${VOICES[t.voice]}</small>` : ''}</div></div>`).join('')}</div></div>
-<button type="button" class="sz-car-arr l" data-car="prev" aria-label="上一个">‹</button><button type="button" class="sz-car-arr r" data-car="next" aria-label="下一个">›</button>
-</div>
-<div class="sz-car-dots"></div>`;
+const PK_PV_MAX_H = () => Math.round(Math.min(340, Math.max(200, (window.visualViewport?.height || window.innerHeight) * 0.36)));
+/* 1.4.6：预览里的大图（头像照片等 data URL）转成缓存的 blob 地址：HTML 变短，同一张图切模板时不重复解码 */
+const PV_URLS = new Map();
+function pvUrl(u) {
+    let o = PV_URLS.get(u); if (o) return o;
+    if (PV_URLS.size > 60) return u;
+    try {
+        const i = u.indexOf(','); const mime = u.slice(5, i).split(';')[0] || 'image/png';
+        const s = atob(u.slice(i + 1)); const a = new Uint8Array(s.length); for (let k = 0; k < s.length; k++) a[k] = s.charCodeAt(k);
+        o = URL.createObjectURL(new Blob([a], { type: mime }));
+    } catch (e) { o = u; }
+    PV_URLS.set(u, o); return o;
 }
-function bindTplCar(root, o) {
-    const vp = root.querySelector('.sz-car'), tr = vp.querySelector('.sz-car-track');
-    let cur = TPLS.some(t => t.id === o.cur) ? o.cur : TPLS[0].id, x = 0, drag = null, lastDrag = 0, dead = false;
-    const slides = () => [...tr.querySelectorAll('.sz-car-sl')];
-    const slOf = id => tr.querySelector(`.sz-car-sl[data-t="${id}"]`);
-    const idx = () => slides().findIndex(s => s.dataset.t === cur);
-    const fitSlide = sl => {
-        const f = sl._fit; if (f) f();
+function pvHtml(h) { return h.length < 3000 ? h : h.replace(/data:image\/[a-z0-9+.-]+;base64,[A-Za-z0-9+/=]{2000,}/gi, pvUrl); }
+// 画一张缩小的模板预览（摘录详情和选图片模板共用）：只换预览节点，缩放用一次 transform
+function drawCardPreview(wrap, inner, ex, id, maxH, boxW) {
+    inner.innerHTML = pvHtml(renderCard(ex, id, { preview: true }));
+    const card = inner.firstElementChild; if (!card) return null;
+    card.setAttribute('style', cardStyle(id));
+    applyImgAdj(card, id);
+    let raf = 0;
+    const fit = () => {
+        raf = 0; if (!card.isConnected) return;
+        const w = boxW || wrap.parentElement?.clientWidth || 320; const ch = card.offsetHeight || 1;
+        const sc = Math.min(1, w / CARD_W, maxH / ch);
+        inner.style.transform = `scale(${sc})`; inner.style.width = CARD_W + 'px';
+        wrap.style.width = Math.ceil(CARD_W * sc) + 'px'; wrap.style.height = Math.ceil(ch * sc) + 'px';
     };
-    const drawSlide = sl => {
-        if (!sl || sl.dataset.done) return; sl.dataset.done = '1';
-        const id = sl.dataset.t, ex = o.ex(); if (!ex) return;
-        const pv = sl.querySelector('.sz-car-pv'), sz = sl.querySelector('.sz-car-sz'), inner = sl.querySelector('.sz-car-in');
-        inner.innerHTML = renderCard(ex, id); const card = inner.firstElementChild; card.setAttribute('style', cardStyle(id)); applyImgAdj(card, id);
-        card.querySelectorAll('img').forEach(i => { i.draggable = false; i.addEventListener('load', () => sl._fit?.()); });
-        // 整张模板按原样缩放到完整显示（宽、高都不超出）；1.3.6：不再套灰底框，滑块宽度就是模板本身的宽度，两边露出的就是旁边的模板
-        sl._fit = () => {
-            const mw = vp.clientWidth * 0.74, ph = pv.clientHeight; if (!mw || !ph) return;
-            const ch = card.offsetHeight || 1; const sc = Math.max(0.05, Math.min(mw / CARD_W, ph / ch));
-            const w = CARD_W * sc;
-            inner.style.transform = `scale(${sc})`; sz.style.width = w.toFixed(1) + 'px'; sz.style.height = (ch * sc).toFixed(1) + 'px'; sl.style.width = w.toFixed(1) + 'px';
-        };
-        sl._fit();
-    };
-    const recenter = smooth => { const sl = slOf(cur); if (sl && !drag) setX(posOf(sl), smooth); };
-    const posOf = sl => (vp.clientWidth - sl.offsetWidth) / 2 - sl.offsetLeft;
-    const setX = (v, anim) => { x = v; tr.classList.toggle('anim', !!anim); tr.style.transform = `translate3d(${v.toFixed(1)}px,0,0)`; };
-    const info = silent => {
-        const ss = slides(); const i = ss.findIndex(s => s.dataset.t === cur);
-        const dots = root.querySelector('.sz-car-dots');
-        if (dots) dots.innerHTML = ss.length <= 16 ? ss.map((s, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('') : `<span class="sz-car-bar"><i style="width:${Math.max(6, (i + 1) / ss.length * 100).toFixed(1)}%"></i></span>`;
-        tr.querySelectorAll('.sz-car-sl').forEach(s => s.classList.toggle('on', s.dataset.t === cur));
-        ss.slice(Math.max(0, i - 3), i + 4).forEach(drawSlide);
-        recenter(tr.classList.contains('anim')); // 新画出来的模板宽度变了，重新对准中间
-        if (!silent) o.onChange?.(cur, i, ss.length);
-    };
-    const goTo = (sl, smooth, quiet) => {
-        if (typeof sl === 'string') sl = slOf(sl); if (!sl) return;
-        setX(posOf(sl), smooth); const changed = sl.dataset.t !== cur; cur = sl.dataset.t;
-        if (quiet && !changed) { tr.querySelectorAll('.sz-car-sl').forEach(s => s.classList.toggle('on', s.dataset.t === cur)); return; }
-        info();
-    };
-    const step = d => { const ss = slides(); const i = idx(); goTo(ss[clamp(i + d, 0, ss.length - 1)], true); };
-    // ---- 手势 ----
-    const dStart = (cx, cy) => { const t = performance.now(); drag = { x0: cx, y0: cy, bx: x, lx: cx, lt: t, v: 0, dir: 0 }; };
-    const dMove = (cx, cy, e) => {
-        if (!drag) return false; const dx = cx - drag.x0, dy = cy - drag.y0;
-        if (!drag.dir) { if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return false; drag.dir = Math.abs(dx) > Math.abs(dy) * 0.9 ? 1 : 2; if (drag.dir === 1) { setX(x, false); vp.classList.add('dragging'); } }
-        if (drag.dir !== 1) return false;
-        if (e && e.cancelable) e.preventDefault(); e?.stopPropagation();
-        const t = performance.now(); const dt = t - drag.lt; if (dt > 0) { drag.v = drag.v * 0.4 + ((cx - drag.lx) / dt) * 0.6; drag.lx = cx; drag.lt = t; }
-        const ss = slides(); if (!ss.length) return true;
-        const max = posOf(ss[0]), min = posOf(ss[ss.length - 1]); let nx = drag.bx + dx;
-        if (nx > max) nx = max + (nx - max) / 3; if (nx < min) nx = min + (nx - min) / 3;
-        setX(nx, false); return true;
-    };
-    const dEnd = e => {
-        if (!drag) return; const d = drag; drag = null; vp.classList.remove('dragging'); if (d.dir !== 1) return;
-        e?.stopPropagation(); lastDrag = Date.now();
-        if (performance.now() - d.lt > 120) d.v = 0;
-        const ss = slides(); const i = idx(); if (i < 0) return;
-        const moved = x - d.bx; const w = ss[i].offsetWidth || 1;
-        // 松手时停在离中间最近的那张（每张宽度不一样）
-        let n = 0, best = Infinity; ss.forEach((s, k) => { const dd = Math.abs(posOf(s) - x); if (dd < best) { best = dd; n = k - i; } });
-        if (n === 0 && (Math.abs(d.v) > 0.25 || Math.abs(moved) > w * 0.15)) n = (Math.abs(d.v) > 0.25 ? d.v : moved) < 0 ? 1 : -1;
-        goTo(ss[clamp(i + n, 0, ss.length - 1)], true);
-    };
-    vp.addEventListener('touchstart', e => { if (e.touches.length !== 1) { drag = null; return; } e.stopPropagation(); const t = e.touches[0]; dStart(t.clientX, t.clientY); }, { passive: true });
-    vp.addEventListener('touchmove', e => { if (!drag) return; if (e.touches.length !== 1) { dEnd(e); return; } const t = e.touches[0]; dMove(t.clientX, t.clientY, e); }, { passive: false });
-    vp.addEventListener('touchend', e => { if (drag?.dir === 1) e.stopPropagation(); dEnd(e); }, { passive: true });
-    vp.addEventListener('touchcancel', e => dEnd(e), { passive: true });
-    const mm = e => dMove(e.clientX, e.clientY, e), mu = e => { window.removeEventListener('pointermove', mm); window.removeEventListener('pointerup', mu); window.removeEventListener('pointercancel', mu); dEnd(e); };
-    vp.addEventListener('pointerdown', e => {
-        if (e.pointerType !== 'mouse' || e.button !== 0) return;
-        dStart(e.clientX, e.clientY); window.addEventListener('pointermove', mm); window.addEventListener('pointerup', mu); window.addEventListener('pointercancel', mu);
-    });
-    vp.addEventListener('dragstart', e => e.preventDefault());
-    // 拖完松手时不要把它当成“点了旁边那张”
-    vp.addEventListener('click', e => { if (Date.now() - lastDrag < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
-    root.addEventListener('click', e => {
-        const b = e.target.closest('[data-car]'), sl = e.target.closest('.sz-car-sl');
-        if (b && root.contains(b)) {
-            e.stopPropagation(); const k = b.dataset.car;
-            if (k === 'prev' || k === 'next') step(k === 'next' ? 1 : -1);
-            return;
-        }
-        if (sl && vp.contains(sl)) { e.stopPropagation(); if (sl.dataset.t !== cur) goTo(sl, true); }
-    });
-    root.addEventListener('keydown', e => { if (e.target.closest('input,textarea,select')) return; if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
-    const refit = () => { if (dead) return; tr.querySelectorAll('.sz-car-sl[data-done="1"]').forEach(fitSlide); recenter(false); };
-    let ro = null; try { ro = new ResizeObserver(() => requestAnimationFrame(refit)); ro.observe(vp); } catch (e) { window.addEventListener('resize', refit); }
-    requestAnimationFrame(() => goTo(cur, false)); setTimeout(refit, 60);
-    return {
-        cur: () => cur, index: idx, count: () => slides().length, refit, goTo: (id, smooth) => goTo(id, smooth),
-        // 外部改了模板（比如别处选中）时同步，不触发 onChange
-        sync: id => { if (id && id !== cur) { const sl = slOf(id); if (sl) { cur = id; setX(posOf(sl), false); info(true); } } },
-        redraw: id => { const sl = slOf(id || cur); if (!sl) return; sl.dataset.done = ''; drawSlide(sl); },
-        redrawAll: () => { tr.querySelectorAll('.sz-car-sl').forEach(s => { s.dataset.done = ''; }); const ss = slides(), i = idx(); ss.slice(Math.max(0, i - 3), i + 4).forEach(drawSlide); recenter(false); },
-        destroy: () => { dead = true; ro?.disconnect(); },
-    };
+    fit(); setTimeout(() => { if (!raf) raf = requestAnimationFrame(fit); }, 300);
+    card.querySelectorAll('img').forEach(i => { i.draggable = false; if (!i.complete) i.addEventListener('load', () => { if (!raf) raf = requestAnimationFrame(fit); }, { once: true }); });
+    return card;
 }
 
 /* ---------------- 1.3.0：TA的回信 ---------------- */
@@ -5714,7 +5670,22 @@ function init() {
     }, true);
     const chat = () => document.getElementById('chat');
     let mo = null;
-    const watch = () => { const c = chat(); if (!c || mo) return; mo = new MutationObserver(() => { clearTimeout(watch._t); watch._t = setTimeout(() => { addMesButtons(); applyMarks(); szHookFrames(); szMarkDeco(); }, 60); }); mo.observe(c, { childList: true, subtree: true }); };
+    // 1.4.6：只处理有变化的那几条消息（不再每次变动都扫整个聊天、序列化每条消息），合并到空闲时一起做
+    const dirty = new Set(); let moT = 0;
+    const idle = window.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 250 }) : f => setTimeout(f, 60);
+    const flush = () => {
+        moT = 0; const list = [...dirty]; dirty.clear();
+        for (const m of list) { if (!m.isConnected) continue; addMesButtons(m); szHookFrames(m); szMarkDeco(m); }
+    };
+    const own = n => n.nodeType === 1 && n.classList.contains('sz-mes-btn');
+    const watch = () => { const c = chat(); if (!c || mo) return; mo = new MutationObserver(recs => {
+        for (const r of recs) {
+            const ch = [...r.addedNodes, ...r.removedNodes]; if (ch.length && ch.every(own)) continue; // 自己加的摘录按钮
+            const t = r.target.nodeType === 1 ? r.target : r.target.parentElement; const m = t?.closest?.('.mes');
+            if (m) dirty.add(m); else r.addedNodes.forEach(n => { if (n.nodeType !== 1) return; if (n.matches?.('.mes')) dirty.add(n); else n.querySelectorAll?.('.mes').forEach(x => dirty.add(x)); });
+        }
+        if (dirty.size && !moT) moT = idle(flush);
+    }); mo.observe(c, { childList: true, subtree: true }); };
     watch();
     try {
         const { eventSource, eventTypes: E } = ctx();
