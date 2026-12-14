@@ -4,7 +4,7 @@
 
 ## 安装
 酒馆 → 扩展 → 安装扩展，填入：
-`https://github.com/xingxingxingxiao44-create/hiphone` （分支留空）
+`https://github.com/chaiyawen978-dev/hiphone` （分支留空）
 
 ## 摘录
 - **选中文字**：在聊天里长按 / 拖选一段文字，选区下方会浮出「摘录」按钮（安卓触屏可用）。
